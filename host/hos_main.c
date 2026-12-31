@@ -2365,10 +2365,26 @@ static DWORD WINAPI game_thread(void *p) {
    it to the limit (1026 MB) and the pipelines it dropped were compiled again in play. Mesa's (RADV, ANV) has the same 1 GiB default.
    Raised for this process only, before anything loads Vulkan; a value the player set (or hyrule_env.txt) is kept. Windows: the
    NVIDIA driver takes its size from the control panel's Shader Cache Size, which a program cannot set (readme) */
+#ifdef __PROSPERO__
+/* The driver's own store of finished pipelines: off. What it would keep is in the prepared package, and with it each new pipeline waited for
+   the console's disk: on the same way into the market 10 s for 30 pipelines, the processor idle, 0.1 s for 32 without it (2026-12-31).
+   What an earlier version left of it is cleared: that room is the saves'. MESA_SHADER_CACHE_DISABLE=false in hyrule_env.txt: on again.
+   tests/test_ps5_driver_store.py */
+static void driver_store(const char *folder) {
+    setenv("MESA_SHADER_CACHE_DISABLE", "true", 0);
+    if (strchr("0nNfF", getenv("MESA_SHADER_CACHE_DISABLE")[0])) {
+        CreateDirectoryA(folder, NULL);
+        hos_log("ps5: the driver keeps pipelines of its own in %s", folder);
+    } else if (is_dir(folder)) {
+        hos_log("ps5: the driver's own pipelines of an earlier version: cleared, the prepared package has them");
+        delete_tree(folder);
+    }
+}
+#endif
 static void driver_cache_room(void) {
     setenv("__GL_SHADER_DISK_CACHE_SIZE", "10737418240", 0);   /* (10 GiB, bytes) */
-#ifdef __PROSPERO__   /* (the title's data folder is small and holds the saves; the prepared package has the driver's work already) */
-    setenv("MESA_SHADER_CACHE_MAX_SIZE", "128M", 0);
+#ifdef __PROSPERO__   /* (the title's data folder is small and holds the saves; the prepared package has most of the driver's work already) */
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
 #else
     setenv("MESA_SHADER_CACHE_MAX_SIZE", "10G", 0);
 #endif
@@ -2461,10 +2477,9 @@ int main(int argc, char **argv) {
     {   /* (the driver's own shader cache: its default is the title's folder, read-only in a package) */
         static char radv_cache[MAX_PATH];
         snprintf(radv_cache, sizeof radv_cache, "%s/radv-shader-cache", hos_ps5_data_dir());
-        CreateDirectoryA(radv_cache, NULL);
+        driver_store(radv_cache);
         setenv("PS5VK_SHADER_CACHE_DIR", radv_cache, 1);
         setenv("MESA_SHADER_CACHE_DIR", radv_cache, 1);
-        hos_log("ps5: the driver's shader cache is %s", radv_cache);
     }
     {   /* (started after the data root is chosen: its quit-run.txt lives there) */
         void hos_ps5_quit_watch(void);

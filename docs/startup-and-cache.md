@@ -84,7 +84,7 @@ During a fresh PC build, program admission verifies the seed and program bank be
 | `prepared/records.manifest` | Binds the record-digest tables to the original program and driver manifests and records the owner seed's size. |
 | `prepared/hyrule_programs.records.sha256` and `hyrule_driver.records.sha256` | SHA-256 digests of indexed payload ranges, checked before each selected record is consumed. |
 | Writable `cache/` | Validation records, runtime session data and texture learning under the selected data root. |
-| Writable `radv-shader-cache/` | Separate driver disk cache for compatible runtime work. |
+| `radv-shader-cache/` | Not there: the driver's own cache is off, the prepared package has what it would keep, and waiting for it held the game up. `MESA_SHADER_CACHE_DISABLE=false` in `hyrule_env.txt` turns it on, at most 512 MB. |
 
 The global address-table ABI remains `0x475054420003`, including the corrected PS5 physical and virtual windows. Program format 2 explicitly serializes metadata, avoiding dependence on the PC and PS5 C++ container layouts. The actual translator stamp is compiled into both producers and runtime. Old pinned stamps and experimental baker outputs cannot replace the complete package. [Portable wire format](../gpu/vk/program_info_wire.h), [Translator identity](../nx2/translator_files.py)
 

@@ -38,7 +38,7 @@ Everything the title writes goes to `/download0`, the private folder the PS5 giv
 | --- | --- |
 | `user/` | Saves and the menu's settings |
 | `language.txt` | The game's language |
-| `cache/`, `radv-shader-cache/` | Caches, and the swap file (at most 2 GB) |
+| `cache/` | Caches, and the swap file (at most 2 GB) |
 | `logs/`, `bug-reports/` | Logs and crash records |
 
 - **Size:** 4 GB, from `downloadDataSize` in [param.json](../ps5/sce_sys/param.json). 64 MB of it are kept free for saves. If the folder is full all the same, the swap file stops growing and the saves get that room.
