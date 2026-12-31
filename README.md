@@ -1,6 +1,7 @@
 <p align="center"><img src="assets/banner.jpg" alt="Project Hyrule: Time Edition" width="100%"></p>
 
 # Project Hyrule: Time Edition
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Z1Z12DEHSE)
 
 Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a base PlayStation 5. No emulator: the game's program is translated on your computer and compiled for the PS5.
 
