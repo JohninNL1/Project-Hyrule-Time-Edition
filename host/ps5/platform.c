@@ -20,7 +20,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <time.h>
+#include <unistd.h>
 
 int sceSystemServiceHideSplashScreen(void);
 int sceSystemServiceLoadExec(const char *path, const char *const *argv);
@@ -61,6 +64,67 @@ platform_init(const char *title_name)
    say("starts (standard error to klog: %s)", captured == 0 ? "yes" : "no");
    /* The shell's splash covers the title's frames until it is dismissed. */
    say("splash dismissed: %d", sceSystemServiceHideSplashScreen());
+}
+
+/* What HOS_LOG_FILE's thread reads from, and writes to: the file, and where the log went before */
+static int log_file_ends[3];
+static void *
+log_file_main(void *unused)
+{
+   static char text[1 << 16];
+   bool said = false;
+   (void)unused;
+   for (;;) {
+      const ssize_t n = read(log_file_ends[0], text, sizeof text);
+      if (n < 0 && errno == EINTR)
+         continue;
+      if (n <= 0)
+         return NULL;
+      for (int to = 1; to < 3; to++) {
+         ssize_t at = 0, wrote;
+         while (at < n && (wrote = write(log_file_ends[to], text + at, (size_t)(n - at))) > 0)
+            at += wrote;
+         if (to == 2 && at < n) {
+            static const char note[] = "log: the console took no more of it: some lines are only here\n";
+            if (!said && write(log_file_ends[1], note, sizeof note - 1) > 0)
+               said = true;
+         }
+      }
+   }
+}
+
+/* HOS_LOG_FILE=<path>: the log into that file as well, for an automatic run: the console's log has room for one listener. A thread of its own
+   writes it, for a write to a file can take the console 60 ms and every thread of the game logs. The stream is changed, not descriptor 2: the
+   console refuses a title's dup2. The console's part never makes the game wait here (O_NONBLOCK) */
+void
+platform_log_file(void)
+{
+   const char *path = getenv("HOS_LOG_FILE");
+   if (!path || !*path)
+      return;
+   int ends[2] = {-1, -1};
+   const int file = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666), before = fileno(stderr);
+   FILE *stream = NULL;
+   pthread_t thread;
+   if (file >= 0 && before >= 0 && pipe(ends) == 0 && (stream = fdopen(ends[1], "w"))) {
+      fflush(stderr);
+      setvbuf(stream, NULL, _IOLBF, 0);
+      log_file_ends[0] = ends[0], log_file_ends[1] = file, log_file_ends[2] = before;
+      if (pthread_create(&thread, NULL, log_file_main, NULL) == 0) {
+         pthread_detach(thread);
+         fcntl(before, F_SETFL, fcntl(before, F_GETFL) | O_NONBLOCK);
+         stderr = stream;
+         say("log: in %s too", path);
+         return;
+      }
+   }
+   if (stream)
+      fclose(stream), ends[1] = -1;
+   const int left[] = {file, ends[0], ends[1]};
+   for (int i = 0; i < 3; i++)
+      if (left[i] >= 0)
+         close(left[i]);
+   say("log: %s cannot be written", path);
 }
 
 void
@@ -291,6 +355,33 @@ pad_fill(const struct pad_player_state *state, struct pad *pad)
    }
 }
 
+/* (gpu/headset) A stick as the headset has it: right and up are more, 1 is all the way */
+static void
+pad_turned(uint8_t *across, uint8_t *down, void (*turn)(float *x, float *y, int lock), int lock)
+{
+   const float was_x = (*across - 128.0f) / 127.0f, was_y = (128.0f - *down) / 127.0f;
+   float x = was_x, y = was_y;
+   turn(&x, &y, lock);
+   if (x == was_x && y == was_y)
+      return;
+   const float left = 128.5f + 127.0f * x, up = 128.5f - 127.0f * y;
+   *across = left < 0.0f ? 0 : left > 255.0f ? 255 : (uint8_t)left;
+   *down = up < 0.0f ? 0 : up > 255.0f ? 255 : (uint8_t)up;
+}
+
+/* (gpu/headset) The game walks Link by its own camera; the player looks round by themself. Turned by their head, forward is where they look.
+   In first person the right stick turns the player (ZL held: towards what Link faces), and the game does not get it */
+static void
+pad_turn_sticks(struct pad_sample *s)
+{
+   extern void hos_headset_stick(float *x, float *y, int lock) __attribute__((weak));
+   extern void hos_headset_look(float *x, float *y, int lock) __attribute__((weak));
+   if (!hos_headset_stick || !hos_headset_look)
+      return;
+   pad_turned(&s->left_x, &s->left_y, hos_headset_stick, 0);
+   pad_turned(&s->right_x, &s->right_y, hos_headset_look, s->l2 > 64);
+}
+
 void
 pad_poll(struct pad *pad)
 {
@@ -309,6 +400,8 @@ pad_poll(struct pad *pad)
          state->connected = false, state->motion_handle = -1, state->motion_read_at = 0;
       for (int i = 0; i < count && i < 64; i++) {
          const struct pad_sample *s = &samples[i];
+         if (player == 0 && s->connected && !(s->buttons & PAD_INTERCEPTED))
+            pad_turn_sticks(&samples[i]);
          state->taken[state->taken_count++] = (struct pad_reading){
             s->buttons, s->left_x, s->left_y, s->right_x, s->right_y, s->l2, s->r2,
             s->connected != 0, s->timestamp_us};
@@ -332,6 +425,12 @@ pad_poll(struct pad *pad)
       }
    }
    (void)pad_player(0, pad);
+   {  /* (gpu/headset: L3 and R3 together put the PS VR2's screen in front of the player again) */
+      extern void hos_headset_sticks(int both) __attribute__((weak));
+      const struct pad_player_state *first = pad_state(0);
+      if (hos_headset_sticks && first)
+         hos_headset_sticks(first->connected && (first->last.buttons & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3));
+   }
 }
 
 bool

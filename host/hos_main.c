@@ -9,6 +9,7 @@
    Environment: HOS_TRACE=1 (log HLE calls), HOS_MEMORY_MB (memory the game is told it has),
                 HOS_NVN_CONTINUE=1 (go on past nvnBootstrapLoader). */
 #include "hos.h"
+#include "headset_hooks.h"
 #ifndef HYRULE_ENV_H   /* (env_on: the switches' one rule) */
 #include "../gpu/vk/compat/hyrule_env.h"
 #endif
@@ -1771,6 +1772,15 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
     if (movement < HOS_HEAP_BASE + 0x1d50 || recomp_load64(c, movement + 24) != actor ||
         !hos_oot_is_player(c, movement - 0x1d50)) return;
     __atomic_store_n(&oot_player_seen_ns, hos_now_ns(), __ATOMIC_RELAXED);
+    if (headset_first()) {   /* (gpu/headset: the camera at his eyes. Bit 25 of his state, after LongshotVR: the game has its aiming camera) */
+        uint32_t bits[3];
+        float place[3];
+        int child = 1;
+        for (int i = 0; i < 3; i++) bits[i] = recomp_load32(c, actor + 796 + 4 * i);
+        memcpy(place, bits, sizeof place);
+        oot_gamedata_bool(c, 0xcea220d3u, &child);   /* Sequence_IsChildhood */
+        headset_link(place, child, (recomp_load32(c, movement - 0x1d50 + 0x1f60) & 0x2000000u) != 0);
+    }
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     if (!oot_event_playing(c)) hos_oot_opening(c, 3);   /* the opening has let Link go: later events keep their own skip */
 
@@ -1848,6 +1858,20 @@ static void oot_build_free_view(Ctx *c, uint64_t view, uint64_t out) {
 }
 #endif
 
+/* (gpu/headset) The gameplay camera seen by the player's head, while somebody wears the PS VR2: the game's own place and direction, its head
+   turned and moved. An event keeps its own camera, and is shown on the large screen. 1: the view is written. */
+static int oot_headset_view(Ctx *c, uint64_t view) {
+    float places[6], rows[12];
+    uint32_t bits[12];
+    if (oot_event_playing(c)) return 0;
+    for (int i = 0; i < 6; i++) bits[i] = recomp_load32(c, view + 0x38 + 4 * i);   /* (where it is, and what it looks at) */
+    memcpy(places, bits, sizeof places);
+    if (!headset_world(places, places + 3, rows)) return 0;
+    memcpy(bits, rows, sizeof bits);
+    for (int i = 0; i < 12; i++) recomp_store32(c, view + 8 + 4 * i, bits[i]);
+    return 1;
+}
+
 void hos_oot_free_view(Ctx *c, uint64_t view) {
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     int rx_option(int id, int otherwise);
@@ -1855,6 +1879,7 @@ void hos_oot_free_view(Ctx *c, uint64_t view) {
 
     // Camera zero supplies the gameplay view. The same matrix routine also serves other cameras.
     if (oot_gameplay_view(c) != view) return;
+    if (oot_headset_view(c, view)) return;
 
     static SRWLOCK lock = SRWLOCK_INIT;
     AcquireSRWLockExclusive(&lock);
@@ -2467,6 +2492,8 @@ int main(int argc, char **argv) {
 #ifdef __PROSPERO__
     /* (the data folder may be named in hyrule_env.txt: choose it before making the cache/log folders there) */
     load_hyrule_env();
+    void platform_log_file(void);
+    platform_log_file();   /* (HOS_LOG_FILE: into a file as well) */
     hos_game_layout();   /* (the writable data folder's cache/ and logs/, before anything writes there: host/game_layout.c) */
 #else
     hos_game_layout();   /* (the game folder's cache/ and logs/, before anything writes there, --prepare-shaders too: host/game_layout.c) */

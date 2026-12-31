@@ -47,6 +47,7 @@ func guideText(place string, qssr bool) string {
    From the home screen, or from your homebrew launcher. The shaders are ready, so it starts at once.
    Settings: press L1 + R1 and the touchpad together, in the game. "Picture mode" chooses the resolution and the frame rate.
 ` + picture + `
+   With a PS VR2: put the headset on while you play, and take it off to go on with the TV. It is the same title. This part is new.
 
  Good to know
    - Your saves and settings are not in this folder. A newer build can replace all of it, except ` + gameName + `.

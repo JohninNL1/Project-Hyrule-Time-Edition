@@ -271,6 +271,8 @@ def jobs_for(rt64, gen_dir):
     # Dear ImGui (the menu and the overlays: vk_imgui.cpp, vk_menu.cpp), as nx2/build.py compiles it; the game's font files
     # are zstd frames, read with the console's zstd (ps5/tools/build-zstd.sh), not third_party/zstd's second copy
     imgui = os.path.join(ROOT, "third_party", "imgui")
+    HEADSET_USERS = ("vk_replay.cpp", "vk_draw.cpp", "vk_dlss.cpp", "vk_menu.cpp")   # (what hands the PS VR2 its pictures: gpu/headset/present.h)
+    headset_headers = tree_digest(os.path.join(ROOT, "gpu", "headset"))
     imgui_fl = ["-I" + imgui, "-I" + os.path.join(DEPS, "zstd", "include"), "-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES",
                 "-DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS", "-DIMGUI_DISABLE_WIN32_FUNCTIONS", "-DIMGUI_DISABLE_DEMO_WINDOWS",
                 "-DIMGUI_DISABLE_DEBUG_TOOLS"]
@@ -315,9 +317,20 @@ def jobs_for(rt64, gen_dir):
             (["-DHOOKSHOT_MIHAWKGEN", "-I" + os.path.join(MIHAWKGEN, "framegen", "include")]
              if HAS_MIHAWKGEN and os.path.basename(s) == "vk_framegen.cpp" else []) + \
             (["-DHOOKSHOT_LOSSLESS", "-I" + LOSSLESS] if HAS_LOSSLESS and os.path.basename(s) in ("vk_framegen.cpp", "vk_lossless.cpp") else []) + \
-            (["-DHOOKSHOT_QSSR", "-I" + QSSR_BRIDGE] if HAS_QSSR and os.path.basename(s) in ("vk_main.cpp", "vk_temporal.cpp", "vk_qssr_ps5.cpp", "vk_menu.cpp") else [])
+            (["-DHOOKSHOT_QSSR", "-I" + QSSR_BRIDGE] if HAS_QSSR and os.path.basename(s) in ("vk_main.cpp", "vk_temporal.cpp", "vk_qssr_ps5.cpp", "vk_menu.cpp") else []) + \
+            (["-DHYRULE_HEADSET"] if os.path.basename(s) in HEADSET_USERS else [])
         out.append((s, os.path.join(OUT, "obj", "vk_" + rel + ".o"), fl,
-                    lib_digest if lib else vk_digest + (imgui_digest if os.path.basename(s) in ("vk_imgui.cpp", "vk_menu.cpp") else "")))
+                    lib_digest if lib else vk_digest + (imgui_digest if os.path.basename(s) in ("vk_imgui.cpp", "vk_menu.cpp") else "") +
+                    (headset_headers if os.path.basename(s) in HEADSET_USERS else "")))
+    # the PS VR2 (gpu/headset; its link to the headset is third_party/psvr2)
+    psvr2 = os.path.join(ROOT, "third_party", "psvr2")
+    headset_digest = vk_digest + tree_digest(os.path.join(ROOT, "gpu", "headset"), psvr2)
+    for name in ("session.cpp", "present.cpp", "world.cpp"):
+        out.append((os.path.join(ROOT, "gpu", "headset", name), os.path.join(OUT, "obj", "headset_" + name[:-4] + ".o"),
+                    vfl + ["-DHYRULE_HEADSET", "-I" + psvr2], headset_digest))
+    for name in ("psvr2.c", "gvr_stats.c"):
+        out.append((os.path.join(psvr2, name), os.path.join(OUT, "obj", "psvr2_" + name[:-2] + ".o"),
+                    COMMON + ["-std=gnu11", "-O2", "-D_GNU_SOURCE", "-w", "-I" + psvr2] + TLS_FL, headset_digest))
     if HAS_MIHAWKGEN:   # (its Vulkan calls through the back end's loaded pointers: vk_loader.h, as every unit of gpu/vk)
         mfl = vfl + ["-include", in_tree(os.path.join(VK, "vk_loader.h")), "-I" + os.path.join(MIHAWKGEN, "framegen", "include"),
                      "-I" + os.path.join(MIHAWKGEN, "framegen", "src")]

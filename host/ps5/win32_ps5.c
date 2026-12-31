@@ -28,6 +28,7 @@
 #include <ps5platform/shm.h>
 #include <ps5platform/heap.h>
 
+#include "game_folder.h"
 #include "win32_ps5.h"
 #include "zero_first.h"
 
@@ -873,6 +874,10 @@ void hos_ps5_exit(int code) {
     const uintptr_t base = hos_ps5_exe_base();
     hos_ps5_klog_terminal("[ps5] exit %d (caller %s%#lx): asking the shell to close the title",
                           code, base ? "eboot+" : "", (unsigned long)(caller - base));
+    {   /* (gpu/headset: the PS VR2's display and tracker end before the title does) */
+        extern void hos_headset_stop(void) __attribute__((weak));
+        if (hos_headset_stop) hos_headset_stop();
+    }
     fflush(NULL);
     (void)sceSystemServiceLoadExec("exit", NULL);
     for (;;) sceKernelUsleep(100000);
@@ -1093,6 +1098,13 @@ int64_t __wrap__ZNSt3__16chrono12steady_clock3nowEv(void) {
     return c.QuadPart;
 }
 
+static int file_there(const char *path) { return access(path, R_OK) == 0; }
+const char *hos_ps5_exe(void) {
+    static const char *picked;   /* (the same answer from every thread) */
+    const char *exe = __atomic_load_n(&picked, __ATOMIC_ACQUIRE);
+    if (!exe) __atomic_store_n(&picked, exe = hos_ps5_pick_exe(file_there), __ATOMIC_RELEASE);
+    return exe;
+}
 /* The game's package on the console: HOS_PS5_NUP, else oot.nup in the title folder itself (/app0, i.e.
    /data/homebrew/PPSA93339: everything in one folder; NUP1, 2026-11-27), else the copy an emulator there already keeps, so
    one file serves both: PS5_Lichii's folder, then the one it had before 2026-11-10 (when none is there, Lichii's, for the

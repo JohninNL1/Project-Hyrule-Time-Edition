@@ -1,0 +1,38 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Both eyes' pictures of a large screen that stands still in front of the player: what the TV shows is on it (headset.h screen_at).
+// The picture is stored as the display takes it, and the headset takes it the same way: no conversion.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D shown;
+layout(binding = 1, std430) writeonly buffer Eyes { uint pixels[]; };
+layout(push_constant) uniform View {
+    vec4 q[2];        // each eye's turn
+    vec4 eye[2];      // and place
+    vec4 tangents;    // outside, inside, up, down
+    vec4 screen;      // distance, half width, half height
+    ivec4 size;       // one eye
+} pc;
+vec3 turn(vec4 q, vec3 p) { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
+vec2 at(int e, vec2 p) {   // (0..1 on the screen; far outside when it is behind)
+    vec2 side = e == 0 ? pc.tangents.xy : pc.tangents.yx;
+    p /= vec2(pc.size.xy);
+    vec3 d = turn(pc.q[e], vec3(-side.x + p.x * (side.x + side.y), pc.tangents.z - p.y * (pc.tangents.z + pc.tangents.w), -1.0));
+    if (d.z > -1e-4) return vec2(-9.0);
+    float k = (-pc.screen.x - pc.eye[e].z) / d.z;
+    if (k <= 0.0) return vec2(-9.0);
+    vec2 h = pc.eye[e].xy + k * d.xy;
+    return 0.5 + 0.5 * vec2(h.x, -h.y) / pc.screen.yz;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= 2 * pc.size.x || p.y >= pc.size.y) return;
+    int e = p.x >= pc.size.x ? 1 : 0;
+    vec2 c = vec2(p.x - e * pc.size.x, p.y) + 0.5;
+    vec3 sum = vec3(0.0);
+    // four places of the pixel, each a look at 2x2 of the picture's: one eye pixel covers about 2.5 of them each way
+    for (int i = 0; i < 4; i++) {
+        vec2 uv = at(e, c + vec2((i & 1) != 0 ? 0.25 : -0.25, (i & 2) != 0 ? 0.25 : -0.25));
+        if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) sum += textureLod(shown, uv, 0.0).rgb;
+    }
+    pixels[p.y * 2 * pc.size.x + p.x] = packUnorm4x8(vec4(sum * 0.25, 1.0));
+}

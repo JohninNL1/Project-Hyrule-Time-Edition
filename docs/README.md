@@ -6,6 +6,7 @@
 - [Installing and updating](installing.md): which file goes where on the PS5, and where saves and settings are
 - [In-game settings menu](menu-settings.md): every row on the PS5
 - [Configuration](configuration.md): picture modes, and the switches for tests
+- [PS VR2](headset.md): the same title in the headset, and its settings
 - [Motion controls](ps5-motion-controls.md)
 - [Startup and caches](startup-and-cache.md): why the shaders are prepared on the computer
 - [Home-screen name and pictures](ps5-home-screen-presentation.md)

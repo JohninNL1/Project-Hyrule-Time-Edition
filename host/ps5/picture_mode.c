@@ -7,17 +7,19 @@
 #include "../hos_paths.h"
 #include "../options_path.h"
 #include "../ps5_picture_mode.h"
+#include "../ps5_vr_picture.h"
 
-static int saved_in(const char *path) {   /* (picture_mode='s number, -1 for none) */
+static int saved_number(const char *path, const char *key, int n) {   /* (key's number, under n; -1 for none) */
     FILE *f = path && *path ? fopen(path, "r") : NULL;
     if (!f) return -1;
     char line[256];
     int mode = -1;
     while (fgets(line, sizeof line, f))
-        if (!strncmp(line, "picture_mode=", 13) && line[13] >= '0' && line[13] < '0' + HOS_PICTURE_N) mode = line[13] - '0';
+        if (!strncmp(line, key, strlen(key)) && line[strlen(key)] >= '0' && line[strlen(key)] < '0' + n) mode = line[strlen(key)] - '0';
     fclose(f);
     return mode;
 }
+static int saved_in(const char *path) { return saved_number(path, "picture_mode=", HOS_PICTURE_N); }
 static void put(const char *name, const char *value) { setenv(name, value, 1); }
 static int qssr_in_title(void) {   /* (as gpu/vk/vk_qssr_ps5.cpp qssr_here, which there is no renderer to ask yet) */
     const char *e = getenv("RX_VK_QSSR");
@@ -29,6 +31,24 @@ static int qssr_in_title(void) {   /* (as gpu/vk/vk_qssr_ps5.cpp qssr_here, whic
     FILE *f = fopen(path, "rb");
     if (f) fclose(f);
     return f != NULL;
+}
+
+/* (gpu/headset) 1: a PS VR2 is connected, 0: none, -1: the USB devices cannot be read */
+extern int hos_headset_connected(void) __attribute__((weak));
+/* The game's whole picture as the VR picture has it (host/ps5_vr_picture.h; HOS_HEADSET_PICTURE=<0-3> for a run), NULL: the Picture mode's. The game
+   reads its size once, at the start, so this one is for the TV as well then: without a headset the TV keeps its own */
+static const char *vr_output(void) {
+    static const char *size;
+    static int read;
+    if (read) return size;
+    read = 1;
+    const char *e = getenv("HOS_HEADSET_PICTURE");
+    const int saved = e && *e >= '0' && *e < '0' + HOS_VR_PICTURE_N ? *e - '0' : saved_number(hos_options_file(), "vr_picture=", HOS_VR_PICTURE_N);
+    const int there = hos_headset_connected ? hos_headset_connected() : 0;
+    const struct hos_vr_picture *p = &hos_vr_pictures[saved < 0 ? HOS_VR_PICTURE_DEFAULT : saved];
+    if (there > 0 || (there < 0 && saved >= 0)) size = p->output;
+    if (there) hos_log("ps5: VR picture: %s; the whole picture is %s (headset %d)", p->name, size ? size : "the Picture mode's", there);
+    return size;
 }
 
 /* After hyrule_env.txt and before the console's defaults, which fill only what is not set. The mode is read once: the menu may
@@ -52,6 +72,7 @@ void hos_ps5_picture_mode(void) {
         hos_log("ps5: Picture mode: %s", hos_picture_modes[mode].name);
     }
     hos_picture_mode_switches(mode, put);
+    if (vr_output()) put("HOS_OUTPUT_RES", vr_output());
     const char run[2] = {(char)('0' + mode), 0};
     setenv("HOS_PICTURE_MODE_RUN", run, 1);   /* (what this run started with: the menu's part) */
 }

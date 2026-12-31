@@ -3,6 +3,7 @@
    Vulkan device leaves the wgr_* stand-ins in place (host/rx_nowgpu.c, host/posix/linux_stubs.c: once the WebGPU
    renderer's functions, gpu/render, which is built no more), and nothing is drawn (logged). */
 #include "hos.h"
+#include "headset_hooks.h"
 #include <stdlib.h>
 #include <string.h>
 #define WIN32_LEAN_AND_MEAN
@@ -649,7 +650,7 @@ int hos_dlss_jitter_clip(uint64_t projection, float out[2]) {
     float p[16];
     memcpy(p, GP(projection), sizeof p);
     extern volatile float hos_wide_ratio;
-    return dlss_jitter_clip(p, hos_wide_ratio, (unsigned)frame, (int)sample.phases, (float)sample.width, (float)sample.height, out);
+    return dlss_jitter_clip(p, headset_shape(hos_wide_ratio), (unsigned)frame, (int)sample.phases, (float)sample.width, (float)sample.height, out);
 }
 static void forward(const early_call *c) {
     switch (c->kind) {

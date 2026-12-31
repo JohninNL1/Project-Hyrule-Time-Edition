@@ -79,6 +79,8 @@ def main():
         # (host headers the console has: stand-ins, so that the real picture_mode.c is what runs)
         (d/'inc').mkdir(); (d/'inc/windows.h').write_text('#pragma once\ntypedef unsigned DWORD;\n#define MAX_PATH 260\n')
         text=START.replace('#include "host/ps5/picture_mode.c"',re.sub(r'#include "\.\./(hos|hos_paths|options_path)\.h"\n','',(ROOT/'host/ps5/picture_mode.c').read_text())
+            .replace('#include "../ps5_vr_picture.h"\n','#include "host/ps5_vr_picture.h"\nstatic int test_usb(void) { const char *e = getenv("TEST_USB"); return e ? atoi(e) : 0; }\nstatic int (*volatile hos_headset_connected)(void) = test_usb;\n')
+            .replace('extern int hos_headset_connected(void) __attribute__((weak));\n','')
             .replace('#include "../ps5_picture_mode.h"','#include "host/ps5_picture_mode.h"\nvoid hos_options_choose(int, char **); const char *hos_options_file(void); void test_log(const char *, ...);\n#define hos_log test_log\n'
                      'static DWORD hos_game_path_a(char *b, DWORD n) { return (DWORD)snprintf(b, n, "./eboot.bin"); }'))
         (d/'s.c').write_text(text)
@@ -94,6 +96,15 @@ def main():
                 env={k:v for k,v in os.environ.items() if k!='RX_VK_QSSR'}
                 out=subprocess.run([d/'s',saved,own],check=True,capture_output=True,text=True,cwd=w,env=dict(env,RX_VK_QSSR='0') if off else env).stdout.split('\n')
                 assert out[0]==out[1]==want,(saved,own,qssr,off,out)
+        # the VR picture: its size is the game's whole picture when a headset is connected at the start (or that cannot be known and it was chosen); the TV's else
+        for saved,usb,want in (('-','1','5 3840x2160'),('vr_picture=0\n','1','5 2560x1440'),('vr_picture=1\n','1','5 2560x1440'),('vr_picture=2\n','1','5 3840x2160'),
+                               ('picture_mode=0\nvr_picture=3\n','1','0 3840x2160'),('vr_picture=0\n','0','5 3840x2160'),('vr_picture=1\n','-1','5 2560x1440'),
+                               ('picture_mode=0\n','-1','0 1920x1080'),('picture_mode=0\n','0','0 1920x1080'),('vr_picture=7\n','1','5 3840x2160')):
+            with tempfile.TemporaryDirectory() as w:
+                (Path(w)/'psml').mkdir(); (Path(w)/'psml/libScePsmlMfsr2b.prx').write_bytes(b'x')
+                env=dict({k:v for k,v in os.environ.items() if k!='RX_VK_QSSR'},TEST_USB=usb)
+                out=subprocess.run([d/'s',saved,'-'],check=True,capture_output=True,text=True,cwd=w,env=env).stdout.split('\n')
+                assert out[0]==out[1]==want,('vr',saved,usb,out)
         assert [m['name'] for m in modes]==['1080p 60 fps upscaled','1440p 30 fps native','1440p 60 fps framegen','4K 30 fps upscaled','4K 60 fps upscaled','4K 60 fps framegen']
         vram=re.search(r'\{"RX_VK_VRAM_MB", "(\d+)"\}',(ROOT/'host/hos_main.c').read_text()).group(1)
         base=settings(profiles/'PS5.txt'); opts=settings(profiles/'PS5.ini'); info=('mode','name','share','made','native')
@@ -156,10 +167,10 @@ def main():
     assert say.index('if (picture_mode_run() >= 0)')<say.index('ur::full_scale') if 'ur::full_scale' in say else say.index('if (picture_mode_run() >= 0)')<say.index('DLAA')
     # the size is the row's, whole twelfths and all of them, for every mode; each mode keeps its own, and starts on the header's
     assert 'ps5_row(i) &&' in menu and 'picture_native' not in menu
-    assert re.search(r'int render_value\(\) \{\s*return picture_mode_run\(\) >= 0 \? opts\.resolution : ur::snap_render\(upscaler\(\), opts\.resolution\);',menu)
+    assert re.search(r'int render_value\(\) \{\s*if \(vr_worn\(\)\) return vr_share\(\);\s*return picture_mode_run\(\) >= 0 \? opts\.resolution : ur::snap_render\(upscaler\(\), opts\.resolution\);',menu)
     for name in ('int resolution_scale() {','int resolution_ceiling() {'):
         body=menu[menu.index(name):]; assert 'ur::percent(render_value())' in body[:body.index('\n}')],name
-    assert re.search(r'env_override\(&opts\.resolution, render_shares\[picture_mode_run\(\)\] \? render_shares\[picture_mode_run\(\)\] : m\.share\)',menu)
+    assert re.search(r'env_override\(&opts\.resolution, mode_share\(m, render_shares\[picture_mode_run\(\)\] \? render_shares\[picture_mode_run\(\)\] : m\.share\)\)',menu)
     assert 'fprintf(f, "render_share_%d=%d\\n", i, render_shares[i])' in menu and menu.count('"render_share_"')>=2   # (written, read back, and not kept twice)
     assert re.search(r'render_shares\[picture_mode_run\(\)\] = \*r\.value == hos_picture_modes\[picture_mode_run\(\)\]\.share \? 0 : \*r\.value;',menu)
     # the two that lighten the game are the start's, so they say so; both off until the player asks

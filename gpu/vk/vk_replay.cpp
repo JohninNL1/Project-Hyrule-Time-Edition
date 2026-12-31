@@ -70,6 +70,14 @@
 #include "hold_gpu.h"   // (hyrule: sync_watch's rule for queues stopped past hold_ms)
 #include "frame_overlap.h"   // (hyrule: when the game's frame wait is answered, and where the presents are made)
 #include "shader_recompiler/backend/spirv/mma_layout.h"
+#ifdef HYRULE_HEADSET
+#include "../headset/present.h"   // (the PS VR2)
+#else
+namespace mkwvk {
+static constexpr bool headset_wanted() { return false; }
+static constexpr bool headset_world_next() { return false; }
+}
+#endif
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 extern "C" int hos_oot_menu_pages(void);   // (host/oot_menu.c: the game's pause or panel menu, or a page of it, is up)
 extern "C" int hos_oot_hud_up(void);        // (host/oot_menu.c: the gameplay HUD updates)
@@ -825,6 +833,21 @@ void submits_main() {
     submit_queue().run(submits_make, [] { return pend_held.load(std::memory_order_acquire); }, submits_send_held, submits_report, submits_present);
 }
 }  // namespace
+#ifdef HYRULE_HEADSET
+bool headset_send(VkCommandBuffer cmd) {   // (gpu/headset/present.cpp: both eyes, on the headset's thread; dev.present_mu held)
+    VkCommandBufferSubmitInfo c{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    c.commandBuffer = cmd;
+    if (submits_on()) {   // (that call may take as long as the GPU has work: the submit thread's, not this one's)
+        SubmitJob j;
+        j.cbs.push_back(c);
+        return submit_queue().post(std::move(j), submits_start), true;
+    }
+    submit_queue().drain();
+    VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    si.commandBufferInfoCount = 1, si.pCommandBufferInfos = &c;
+    return vkQueueSubmit2(dev.queue, 1, &si, VK_NULL_HANDLE) == VK_SUCCESS;
+}
+#endif
 bool loading_flush_guest() {
     std::lock_guard lock(dev.present_mu);
     return queue_flush_locked_ex(nullptr, nullptr, nullptr, VK_NULL_HANDLE) == VK_SUCCESS;
@@ -6570,8 +6593,8 @@ void do_present(const nvn_tex* t, const int crop[4]) {
         // before it submits its next frame, and the interpolation's GPU work (~1 ms) held it back. The display
         // thread's present follows it on the one queue. RX_VK_SHOT_MADE shots need it in this recording.)
         static const bool fg_inline = env_on("RX_VK_SHOT_MADE");
-        const bool fg_after = !loading_ui::state.visible() && framegen_on() && tex && !fg_inline;
-        interpolated = !loading_ui::state.visible() && framegen_on() && tex && fg_inline &&
+        const bool fg_after = !loading_ui::state.visible() && framegen_on() && !headset_wanted() && tex && !fg_inline;
+        interpolated = !loading_ui::state.visible() && framegen_on() && !headset_wanted() && tex && fg_inline &&
                        framegen_record(r.cmd, texture_view(tex, t, nullptr, VK_IMAGE_VIEW_TYPE_2D, ViewUse::Sample), sw,
                                        sh, crop, present_native_pq.load(std::memory_order_relaxed), game_at, game_wait);
         motion_notes_finish();   // (a note is of its frame)
@@ -7421,7 +7444,10 @@ bool present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     const PresentAspect aspect{src && host && host->aspect_ratio ? host->aspect_ratio() : 0.0f};
     const PresentRect rect = present_rect(sw, sh, crop, dev.swap_extent.width, dev.swap_extent.height, aspect);
     [[maybe_unused]] uint32_t trace_route = 0; // direct; 1 scaled, 2 clear, 3 HDR conversion
-    const bool has_bars = rect.x || rect.y || rect.w != dev.swap_extent.width || rect.h != dev.swap_extent.height;
+    // (with the headset on and the world in it nobody looks at the TV: black, and what the picture's copy costs goes to the headset. What the
+    // headset has on its large screen is made of that copy, so there it stays: menus, cutscenes, loading)
+    const bool dark = src && headset_world_next();
+    const bool has_bars = !dark && (rect.x || rect.y || rect.w != dev.swap_extent.width || rect.h != dev.swap_extent.height);
     if (has_bars) {
         const VkClearColorValue black{0.0f, 0.0f, 0.0f, 1.0f};
         const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -7433,14 +7459,18 @@ bool present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     // format the game presents (do_present): at 100% contrast it writes the game's PQ codes as they are. Never blitted from its
     // image: a blit converts from the image's own format, not the picture's)
     const bool native_pq = present_native_pq.load(std::memory_order_relaxed);
-    const VkImage scaled = src && view ? framegen_scale(f.cmd, view, src, sw, sh, crop, rect.w, rect.h, native_pq, (uint32_t)log_slot,
+    const VkImage scaled = src && view && !dark ? framegen_scale(f.cmd, view, src, sw, sh, crop, rect.w, rect.h, native_pq, (uint32_t)log_slot,
         present_kind.load(std::memory_order_relaxed) == 1 ? 1u : 0u) : VK_NULL_HANDLE;
     // (hyrule) the Insert menu's HDR: the picture (scaled, or the game's own with its crop) to HDR10, copied in as the SDR one is
-    const VkImage hdr_image = dev.hdr && src && view
+    const VkImage hdr_image = dev.hdr && src && view && !dark
         ? (scaled ? framegen_hdr(f.cmd, framegen_scaled_view(), rect.w, rect.h, nullptr, rect.w, rect.h, native_pq)
                   : framegen_hdr(f.cmd, view, sw, sh, crop, rect.w, rect.h, native_pq))
         : VK_NULL_HANDLE;
-    if (hdr_image) {
+    if (dark) {
+        const VkClearColorValue black{};
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(f.cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+    } else if (hdr_image) {
         trace_route = 3;
         full_barrier(f.cmd);
         blit_crop_to_rect(f.cmd, hdr_image, rect.w, rect.h, nullptr, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, rect);
@@ -7508,6 +7538,9 @@ bool present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     }
     valid_guest = valid_guest && src && sw && sh && trace_route != 2;
     menu_record(f.cmd, index, dev.swap_extent.width, dev.swap_extent.height, valid_guest);   // (hyrule) Dear ImGui's overlays, over all of it
+#ifdef HYRULE_HEADSET
+    headset_record(f.cmd, dst, dev.swap_extent.width, dev.swap_extent.height, index);   // (the PS VR2's picture of it: gpu/headset)
+#endif
     image_barrier(f.cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     if (!recorded(vkEndCommandBuffer(f.cmd), "present command-buffer end")) return false;
     // after the image's acquisition. (Not on the timeline: one queue runs submits in order, and a wait for a value
@@ -7561,6 +7594,9 @@ bool present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
         }
         const int64_t pt_flush = pt0 ? prof_now() : 0;
         if (own) {   // (taken as shown: what comes of it is the next present's to see)
+#ifdef HYRULE_HEADSET
+            headset_presented(index, true);
+#endif
             if (pt0) present_times_note(pt0, pt_fence, pt_acq, pt_rec, pt_flush, pt_flush, pt_flush, merged);
             return true;
         }
@@ -7661,6 +7697,9 @@ bool present_commit(const PendingPresent& p) {
 // The present of a swapchain image whose copy is submitted, as present_image ended before; qk holds dev.present_mu
 static bool present_out(uint32_t index, std::unique_lock<decltype(dev.present_mu)>& qk) {
     VkResult res;
+#ifdef HYRULE_HEADSET
+    headset_presented(index, true);   // (its copy is submitted: the PS VR2 shows it as soon as it is finished)
+#endif
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.pNext = reflex_present_id(nullptr);   // (NVIDIA Reflex: the frame's present id, and its present's markers)
     if (present_copy_done && !pi.pNext && present_thread_on()) {   // (RX_VK_PRESENT_THREAD: below)

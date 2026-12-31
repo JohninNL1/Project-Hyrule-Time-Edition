@@ -28,7 +28,7 @@ def main():
     bridge = (ROOT / 'host/ps5/hos_sdl_ps5.c').read_text()
     declarations = platform[platform.index('struct pad_sample {'):platform.index("/* A player's state while")]
     functions = ''.join(function(platform, name) for name in
-                        ['pad_state', 'pad_rest', 'stick', 'pad_fill', 'pad_poll', 'pad_players', 'pad_player'])
+                        ['pad_state', 'pad_rest', 'stick', 'pad_fill', 'pad_turned', 'pad_turn_sticks', 'pad_poll', 'pad_players', 'pad_player'])
     if '\npad_motion(' in platform:
         functions += function(platform, 'pad_motion')
     sensors = bridge[bridge.index('static struct pad pad_now;'):bridge.index("/* (Project Hyrule's additions")]
@@ -67,6 +67,13 @@ int scePadRead(int h, struct pad_sample *out, int max) {
     return n;
 }
 ''' + functions + sensors + r'''
+/* (gpu/headset) a head that looks a quarter to the left, or none */
+static int headset_turned;
+void hos_headset_sticks(int both) { (void)both; }
+void hos_headset_stick(float *x, float *y, int lock) { (void)lock; if (headset_turned) { const float right = *x; *x = -*y, *y = right; } }
+/* (and in first person the right one is the headset's: the game gets none of it) */
+static float looked[2]; static int locked = -1;
+void hos_headset_look(float *x, float *y, int lock) { looked[0] = *x, looked[1] = *y, locked = lock; if (headset_turned) *x = *y = 0; }
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 #define NEAR(a,b) (fabsf((a)-(b)) < 0.0001f)
 static void sample(int connected, uint32_t buttons) {
@@ -147,6 +154,20 @@ int main(int argc, char **argv) {
     CHECK(hos_sdl_pad_sensor_enable(p, HOS_SDL_SENSOR_GYRO, 1));
     hos_sdl_pad_close(p);
     CHECK(!motion_on && !hos_sdl_pad_sensor(p, HOS_SDL_SENSOR_GYRO, g, 3));
+    {   /* the left stick goes where the head looks, the right one to the headset in first person; without a headset both as they are */
+        struct pad now;
+        input.left_x = 128, input.left_y = 0, input.right_x = 200, input.right_y = 60;
+        sample(1, 0); CHECK(pad_player(0, &now) && pad_states[0].last.left_x == 128 && pad_states[0].last.left_y == 0 && pad_states[0].last.right_x == 200 && pad_states[0].last.right_y == 60);
+        headset_turned = 1;
+        sample(1, 0); CHECK(pad_states[0].last.left_x == 0 && pad_states[0].last.left_y == 128 && pad_states[0].last.right_x == 128 && pad_states[0].last.right_y == 128);
+        CHECK(fabsf(looked[0] - 72 / 127.f) < .001f && fabsf(looked[1] - 68 / 127.f) < .001f && locked == 0);
+        input.l2 = 200; sample(1, 0); CHECK(locked == 1); input.l2 = 0;   /* (ZL: the target) */
+        CHECK(pad_states[0].taken_count == 1 && pad_states[0].taken[0].left_x == 0 && pad_states[0].taken[0].left_y == 128);
+        input.left_x = 0, input.left_y = 128;   /* (left: back, all the way) */
+        sample(1, 0); CHECK(pad_states[0].last.left_x == 128 && pad_states[0].last.left_y == 255);
+        input.left_x = 128, input.left_y = 128; sample(1, 0); CHECK(pad_states[0].last.left_x == 128 && pad_states[0].last.left_y == 128);
+        headset_turned = 0;
+    }
     puts("PS5 native six-axis bridge: lifecycle, units, failures, interception, freshness and reconnect passed");
     return 0;
 }

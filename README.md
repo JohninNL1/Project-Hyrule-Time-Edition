@@ -7,6 +7,7 @@ Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a
 
 - **4K at 60** on a base PS5. The game draws 40 frames a second, and they are made up to an even 60. The PS5's own upscaler (QSSR) scales them to 4K.
 - **4K at 30** with AMD FSR 4, without anything from your PS5.
+- **PS VR2, in the same title** (new, and still being tested). Put the headset on while you play and the world is round you, in third or first person. Take it off and you play on the TV again. [The headset](docs/headset.md)
 - **It starts in seconds.** All shaders are prepared on your computer, so the PS5 never has to.
 - **DualSense:** motion controls, HD rumble, your hearts on the light bar, trigger tension for the bow, the hookshot and the fishing rod, and sounds from the controller's speaker: all on from the start. Its microphone for the ocarina is off until you turn it on in the settings.
 - **5.1 surround sound**, on from the start, PlayStation buttons in the game's own texts, and a settings menu.
@@ -21,7 +22,8 @@ Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a
 | A computer | Windows 10 or 11 with an Intel or AMD processor, or a Mac. 16 GB of memory at the least; 32 GB or more is much faster |
 | Free disk space | 80 GB for the first build, besides your game file |
 | A PS5 | A base PS5 that can run homebrew, on system software **13.60**. It asks for that version or newer; no other version has been tried |
-| Optional | Your own `libScePsmlMfsr2b.prx`, copied from your PS5, for 4K at 60 |
+| Optional | Your own `libScePsmlMfsr2b.prx`, a copy from your PS5 or a backport of any size, for 4K at 60 |
+| Optional | A PS VR2 |
 
 ## Build it
 

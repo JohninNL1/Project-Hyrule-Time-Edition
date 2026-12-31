@@ -61,6 +61,11 @@ extern "C" void hos_ps5_exit(int code);
 #include "vk_fsr3.h"          // (AMD FSR 3.1 in the gameplay upscale's place)
 #include "vk_fsr3_inputs.h"
 #include "vk_framegen.h"       // (framegen_hud_before: the picture before the game draws its HUD over it)
+#ifdef HYRULE_HEADSET
+#include "../headset/headset.h"
+#include "../headset/world.h"
+#include "../headset/present.h"   // (headset_hud_before: the same for the PS VR2)
+#endif
 #include "jitter_bias.h"       // (dynamic_state: what flickers with the upscalers' jitter on)
 #include "reactive_policy.h"
 #include "upscaler_rows.h"
@@ -10560,16 +10565,43 @@ static bool note_scene_camera(const NvnState& s, const Targets& at) {
     const bool chain_took = temporal_note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
     const bool fsr3_took = fsr3_inputs::note_scene_draw(at.color[0], at.width, at.height, at.depth, s.ubo[0][0].addr, s.ubo[0][0].size);
     if ((chain_took || fsr3_took) && tie_switch_on()) {   // (Longshot #3699: once or twice a frame)
-        const float wide = host && host->aspect_ratio ? host->aspect_ratio() : 0.0f;
+        float wide = host && host->aspect_ratio ? host->aspect_ratio() : 0.0f;
+#ifdef HYRULE_HEADSET
+        if (const float lens = headset_shape(); lens > 0.0f) wide = lens;   // (the picture drawn for the PS VR2 has a shape of its own)
+#endif
         if (chain_took) temporal_note_tie_scene(at.depth, at.depth_level, at.depth_layer, wide);
         if (fsr3_took) fsr3_inputs::note_tie_scene(at.depth, at.depth_level, at.depth_layer, wide);
     }
     return chain_took || fsr3_took;
 }
+#ifdef HYRULE_HEADSET
+/// (PS VR2, first person) Link's own face, eyes and hair, in the game's own picture: left out, they would hang before the player's eyes. His shadow keeps them
+static bool own_head(NvnState& s, const DrawArgs& d) {
+    if (d.mesh || !headset::own_eyes() || !headset::head_points(s.vbuf[0].size)) return false;
+    const Targets at = targets(s);
+    const nvn_p_bind_buf& object = s.ubo[0][1];   // (its place is at 0x40)
+    if (!temporal_scene_size(at.width, at.height) || !object.addr || object.size < 0x4c) return false;
+    float place[3];
+    if (ub_overlay(object.addr + 0x40, sizeof place, (uint8_t*)place, [](uint64_t, uint64_t) { return (uint64_t)0; }, 0) == UINT64_MAX &&
+        !memory_read_as_submitted(object.addr + 0x40, place, sizeof place))
+        return false;
+    if (!headset::is_link(place)) return false;
+    static std::atomic<uint32_t> told{0};
+    if (const uint32_t n = told.fetch_add(1, std::memory_order_relaxed); n < 24)
+        logf("vk: headset: Link's own head left out (%llu bytes of points, %d drawn, %s)", (unsigned long long)s.vbuf[0].size, (int)d.count, at.n && at.color[0] ? "colour" : "depth");
+    return true;
+}
+#endif
 #include "vk_draw_runs.h"   // (RX_VK_RUNS: draws in a row the short way)
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
     Pass& ps = pass();   // (once: the accessor is a call and a thread-local read at each use. The same object for the thread's life: draw_begin_recording resets it in place)
     CmdBound& cb = bound();   // (once, as the pass: what the command buffer has bound)
+#ifdef HYRULE_HEADSET
+    if (own_head(s, d)) {
+        run_of_thread().on = false;   // (the next one begins anew)
+        return;
+    }
+#endif
     PROF_HOT(PROF_DRAW);
     FINE_N(FC_DRAWS, 1);
     draw_census::Scope census(g_census, d.mesh ? draw_census::kMesh : draw_census::kPlain, prof_now);
@@ -11880,10 +11912,17 @@ static bool upscale_stub_draw(VkCommandBuffer cmd, const NvnState& s, uint64_t k
     (void)in_h, (void)out_h;
     return true;
 }
+/// The gameplay picture as its upscale left it, before the game draws its HUD over it: for frame generation and the headset
+static void hud_comes(VkCommandBuffer cmd, Texture* picture, uint32_t level) {
+    framegen_hud_before(cmd, picture, level);
+#ifdef HYRULE_HEADSET
+    headset_hud_before(cmd, picture, level);
+#endif
+}
 bool upscale_stub(VkCommandBuffer cmd, const NvnState& s, uint64_t key) {
     Texture* scene = nullptr;
     if (!upscale_stub_draw(cmd, s, key, scene)) return false;
-    framegen_hud_before(cmd, scene, 0);   // (before the game draws its HUD over it)
+    hud_comes(cmd, scene, 0);
     return true;
 }
 
@@ -12101,8 +12140,14 @@ bool temporal_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p)
 }
 /// (after Longshot Oberon's HUD1, upstream's #1464) The picture a gameplay upscale writes, its output found as temporal_stand_in finds it,
 /// for framegen_hud_before once the upscale wrote it, whichever drew it. Null for any other dispatch, and unless it will be used
+static bool picture_wanted() {
+#ifdef HYRULE_HEADSET
+    if (headset_wanted()) return true;
+#endif
+    return framegen_hud_wanted();
+}
 static Texture* upscale_picture(const NvnState& s, const Program& p, uint32_t* level) {
-    if (!framegen_hud_wanted() || p.stages.empty()) return nullptr;
+    if (!picture_wanted() || p.stages.empty()) return nullptr;
     const Stage& st = p.stages[0];
     const bool known = gameplay_network(p.key);
     if (!known && !(st.info.uses_cooperative_matrix && st.info.texture_descriptors.size() == 1 && st.info.image_descriptors.size() == 1))
@@ -14020,7 +14065,7 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
     uint32_t picture_level = 0;
     Texture* const picture = upscale_picture(s, p, &picture_level);   // (null: not an upscale, or frame generation does not want it)
     if (fsr3_stand_in(cmd, s, p) || temporal_stand_in(cmd, s, p) || taau_stand_in(cmd, s, p))
-        return framegen_hud_before(cmd, picture, picture_level), void(st_dispatches++);
+        return hud_comes(cmd, picture, picture_level), void(st_dispatches++);
     const VkPipeline pipe = cpipe();
     if (!pipe) SKIP_HERE();
     dump_ssbos(cmd, p, "before");
@@ -14128,7 +14173,7 @@ void dispatch(VkCommandBuffer cmd, NvnState& s, uint32_t x, uint32_t y, uint32_t
                 }
             }
     }
-    framegen_hud_before(cmd, picture, picture_level);
+    hud_comes(cmd, picture, picture_level);
     st_dispatches++;
     if (pass_trace_on())
         trace_line("dispatch %ux%ux%u%s prog %016llx", x, y, z, indirect ? " indirect" : "", (unsigned long long)p.key);

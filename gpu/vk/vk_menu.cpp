@@ -45,6 +45,10 @@
 #include "../start_screen.h"   // (the start-up screen, and the spinner over the loading screens in the game)
 #include "../../host/pad_chord.h"   // (the buttons that open the menu)
 #include "../../host/ps5_picture_mode.h"   // (the Picture mode row)
+#include "../../host/ps5_vr_picture.h"     // (the VR picture row)
+#ifdef HYRULE_HEADSET
+#include "../headset/present.h"
+#endif
 #include "ps5_menu_rows.h"
 #include "vk_menu_keys.h"   // (which gamepad buttons confirm and go back: those A and B are bound to)         // (how it looks: Dear ImGui, vk_imgui.h)
 #include "vk_dlss.h"
@@ -1418,10 +1422,74 @@ void picture_mode_read() {
     short_menu = picture_run >= 0 && !(getenv("HOS_FULL_MENU") && atoi(getenv("HOS_FULL_MENU")));
 }
 int picture_mode_run() { return picture_run; }
+/// (gpu/headset) The VR view row, where the program has the PS VR2's part: 0 behind Link, 1 from his eyes.
+/// Not in Options: that header is one the prepared shaders are bound to. HOS_HEADSET_FIRST=1 or 0 over it, for a run
+int vr_view = 0;
+bool headset_title() {
+#ifdef HYRULE_HEADSET
+    static const bool yes = [] { const char* e = getenv("HOS_HEADSET"); return !e || atoi(e) != 0; }();
+    return yes;
+#else
+    return false;
+#endif
+}
+const char* tx_vr_view(int v) { return v ? "First person" : "Third person"; }
+/// The VR picture row (host/ps5_vr_picture.h), in force while the headset is worn. HOS_HEADSET_PICTURE=<0-3> over it, for a run
+int vr_picture = HOS_VR_PICTURE_DEFAULT;
+bool vr_row(const int* v) { return v == &vr_view || v == &vr_picture; }
+/// The height of the game's whole picture in this run (HOS_OUTPUT_RES: host/ps5/picture_mode.c), 0: not known
+int whole_height() {
+    static const int h = [] { int w = 0, h = 0; const char* e = getenv("HOS_OUTPUT_RES"); return e && sscanf(e, "%dx%d", &w, &h) == 2 ? h : 0; }();
+    return h;
+}
+/// The Render resolution value whose share of `height` is nearest to `drawn` lines
+int share_of(int drawn, int height) {
+    int best = 1;
+    for (int v = 2; v < ur::kValues; v++)
+        if (std::abs(ur::percent(v) * height - drawn * 100) < std::abs(ur::percent(best) * height - drawn * 100)) best = v;
+    return best;
+}
+/// The one in force: the chosen one, but one of the other size waits for the next start, and this run keeps what it had
+int vr_picture_now() {
+    static const int forced = [] { const char* e = getenv("HOS_HEADSET_PICTURE"); return e && *e >= '0' && *e < '0' + HOS_VR_PICTURE_N ? *e - '0' : -1; }();
+    static std::atomic<int> last{-1};
+    const int v = std::clamp(forced >= 0 ? forced : vr_picture, 0, HOS_VR_PICTURE_N - 1);
+    if (last < 0 || !whole_height() || hos_vr_pictures[v].height == whole_height()) last = v;
+    return last;
+}
+int vr_share() {
+    const hos_vr_picture& p = hos_vr_pictures[vr_picture_now()];
+    return share_of(p.drawn, whole_height() ? whole_height() : p.height);
+}
+/// A Picture mode's share where the VR picture has given the run another size than the mode's: as many lines as it draws in its own
+bool mode_resized(const hos_picture_mode& m) { return whole_height() && atoi(strchr(m.output, 'x') + 1) != whole_height(); }
+int mode_share(const hos_picture_mode& m, int share) {
+    return mode_resized(m) && share > 0 ? share_of(ur::percent(share) * atoi(strchr(m.output, 'x') + 1) / 100, whole_height()) : share;
+}
+bool vr_worn() {
+#ifdef HYRULE_HEADSET
+    return headset_wanted();
+#else
+    return false;
+#endif
+}
+const char* tx_vr_picture(int v) { return hos_vr_pictures[std::clamp(v, 0, HOS_VR_PICTURE_N - 1)].name; }
+const char* hn_vr_picture(int v, int variant) {
+    static const auto later = [] {
+        std::array<std::string, HOS_VR_PICTURE_N> t;
+        for (int i = 0; i < HOS_VR_PICTURE_N; i++) t[i] = std::string(hos_vr_pictures[i].hint) + " From the next start of the title.";
+        return t;
+    }();
+    if (variant >= 2 * HOS_VR_PICTURE_N) return nullptr;
+    const int i = std::clamp(variant >= 0 ? variant % HOS_VR_PICTURE_N : v, 0, HOS_VR_PICTURE_N - 1);
+    const bool waits = variant >= 0 ? variant >= HOS_VR_PICTURE_N : whole_height() && hos_vr_pictures[i].height != whole_height();
+    return waits ? later[i].c_str() : hos_vr_pictures[i].hint;
+}
 int render_shares[HOS_PICTURE_N] = {};   // (each mode's Render resolution where the player chose another than its own, ps5_menu_rows.h kRender; 0: its own)
 /// The Render resolution in force, an upscaler_rows.h kPercent value: with a Picture mode the row's as it stands (every twelfth, the whole picture too,
 /// from which a dynamic resolution can still go down), else the nearest one the Upscaler has
 int render_value() {
+    if (vr_worn()) return vr_share();
     return picture_mode_run() >= 0 ? opts.resolution : ur::snap_render(upscaler(), opts.resolution);
 }
 const char* tx_picture_mode(int v) { return hos_picture_modes[std::clamp(v, 0, HOS_PICTURE_N - 1)].name; }
@@ -1618,6 +1686,12 @@ Row rows[] = {
      "How large this menu, the FPS counter and the start-up screen are drawn.", hn_menu_size, false, true},
     {TAB_GAMEPLAY, "Game speed", &opts.realtime, 0, 1, 1, tx_speed, "How the game keeps time when it runs below 60 fps.",
      hn_speed},
+    // (gpu/headset) row_shown
+    {TAB_GAMEPLAY, "VR view", &vr_view, 0, 1, 1, tx_vr_view,
+     "Where you are in the headset. Third person: behind Link. First person: at Link's own eyes, and the right stick turns you. Cutscenes and menus stay on the large screen.",
+     nullptr, false, true},
+    {TAB_GAMEPLAY, "VR picture", &vr_picture, 0, HOS_VR_PICTURE_N - 1, 1, tx_vr_picture,
+     "How the picture for the headset is made, while you wear it. The TV has the Picture mode.", hn_vr_picture, false, true},
     {TAB_GAMEPLAY, "Field of view", &opts.fov, 50, 150, 5, tx_fov,
      "How much of the world you see: 100% is the original view. Higher is wider, lower is closer. Changes apply at once "
      "during gameplay. Cutscenes keep their own view.", nullptr, false, true},
@@ -2081,12 +2155,12 @@ void ps5_rows_find() {
     if (picture_run >= 0 && !qssr_here())
         for (Row& r : rows) if (r.value == &opts.picture_mode) r.hi = HOS_PICTURE_4K30;   // (host/ps5_picture_mode.h)
     for (int k = 0; k < kRows; k++)
-        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name);
+        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value);
 }
 bool ps5_row(int i) { return !ps5_hidden[i]; }
 bool row_shown(int i) {
     const int* v = rows[i].value;
-    return ps5_row(i) && ((v != &opts.picture_mode && v != &opts.lighter_shadows && v != &opts.shorter_distance) || picture_mode_run() >= 0) &&
+    return ps5_row(i) && ((v != &opts.picture_mode && v != &opts.lighter_shadows && v != &opts.shorter_distance) || picture_mode_run() >= 0) && (!vr_row(v) || headset_title()) &&
            ((rows[i].cheat < 0 && v != &opts.damage_taken) || cheats_on()) && (v != &opts.reflex || reflex_available()) &&
            (v != &opts.antilag || antilag_available()) && (v != &opts.intel_compiles || intel_compiler_row()) &&
            (v != &opts.intel_quick || intel_compiler_row()) &&
@@ -2953,7 +3027,7 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
             opts.preset = 0; // Custom
         }
     }
-    if (r.value == &opts.resolution && picture_mode_run() >= 0)   // (this mode's from now on; its own again: nothing kept)
+    if (r.value == &opts.resolution && picture_mode_run() >= 0 && !mode_resized(hos_picture_modes[picture_mode_run()]))   // (this mode's from now on; its own again: nothing kept)
         render_shares[picture_mode_run()] = *r.value == hos_picture_modes[picture_mode_run()].share ? 0 : *r.value;
     if (r.value == &opts.transition_autosave) sync_transition_autosave();
     if (r.value == &opts.mic && can_mic()) mic_chosen();   // (hyrule)
@@ -5257,7 +5331,7 @@ void menu_init() {
     }
     if (picture_mode_run() >= 0) {   // (hyrule: the rows the Picture mode decides, for this run)
         const hos_picture_mode& m = hos_picture_modes[picture_mode_run()];
-        env_override(&opts.dlss, ur::FSR4), env_override(&opts.resolution, render_shares[picture_mode_run()] ? render_shares[picture_mode_run()] : m.share);
+        env_override(&opts.dlss, ur::FSR4), env_override(&opts.resolution, mode_share(m, render_shares[picture_mode_run()] ? render_shares[picture_mode_run()] : m.share));
         env_override(&opts.framegen, m.made == 2 ? 1 : m.made ? 2 : 0), env_override(&opts.framegen_by, m.made == 2 ? 1 : m.made ? 2 : 0);
         opts.picture_mode = picture_mode_run();
     }
@@ -5403,6 +5477,23 @@ void menu_set_gpu_count(int count) {
         if (rows[i].value == &opts.gpu_device) restart_state.restart_value(restart_slot[i], opts.gpu_device);
 }
 
+int menu_vr_view() {
+    static const int forced = [] { const char* e = getenv("HOS_HEADSET_FIRST"); return e && *e ? atoi(e) != 0 : -1; }();
+    return forced >= 0 ? forced : vr_view;
+}
+void menu_vr_view_next() {
+    vr_view = !vr_view;
+    save();
+    logf("menu: VR view: %s", tx_vr_view(vr_view));
+}
+int menu_vr_held() { return hos_vr_pictures[vr_picture_now()].held; }
+void menu_vr_tick() {
+    static int share = -1, picture = -1;
+    const int now = render_value(), of = vr_worn() ? vr_picture_now() : HOS_VR_PICTURE_N;
+    if (picture >= 0 && of != picture) logf("menu: %s: the 3D at %d%% of %d lines", of < HOS_VR_PICTURE_N ? hos_vr_pictures[of].name : "the TV's picture", ur::percent(now), whole_height());
+    if (share >= 0 && now != share) samplers_changed(), temporal_reset_failure();   // (as the Render resolution row's change)
+    share = now, picture = of;
+}
 bool menu_is_open() { return open_now.load(std::memory_order_relaxed); }
 bool scene_tonemap_on() { return dev.hdr && opts.hdr == 2 && opts.hdr_tonemap == 1; }
 // (the tools off on the Debug tab: flight, the free camera and heart protection put away; -1, heart protection never set, is the

@@ -18,6 +18,9 @@
 // NGX's core is the driver's (Windows: _nvngx.dll, which NVIDIA's loader finds in the driver's own folder; Linux:
 // libnvidia-ngx.so). It is never put beside the game: a copy there would be loaded in place of the driver's.
 #include "vk_dlss.h"
+#ifdef HYRULE_HEADSET
+#include "../headset/present.h"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -1164,7 +1167,13 @@ int dlss_fg_skip(unsigned* most) {
 }
 bool dlss_fg_runs(int) { return false; }
 void dlss_fg_device_extensions(std::vector<const char*>&, const std::vector<VkExtensionProperties>&) {}
+#ifdef HYRULE_HEADSET   // (the PS VR2 makes both eyes from the same inputs: gpu/headset/world.cpp)
+void dlss_fg_inputs(VkCommandBuffer cmd, const TemporalFrame& f, const float* projection, const float* view_projection, const float*, bool) {
+    headset_scene(cmd, f, projection, view_projection);
+}
+#else
 void dlss_fg_inputs(VkCommandBuffer, const TemporalFrame&, const float*, const float*, const float*, bool) {}
+#endif
 int dlss_fg_frames(VkCommandBuffer, VkImage, VkImageView, uint32_t, uint32_t, int, const VkImage*, const VkImageView*, bool,
                    uint64_t) {
     return 0;

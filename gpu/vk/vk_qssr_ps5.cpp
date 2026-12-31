@@ -71,6 +71,22 @@ int env_qssr() {   // (RX_VK_QSSR=0: left out, FSR 4 draws)
     return v;
 }
 
+/// QSSR's own settings (RX_VK_QSSR_OPTIONS): 2, it measures how bright the scene is; 8, its own sharpening, RX_VK_QSSR_SHARPNESS percent of it. It refuses
+/// 4, and 1 is for a depth the other way round (PS5_QSSRProbe): neither is passed on
+struct Options {
+    uint32_t bits = 0;
+    float sharpness = 0.5f;
+};
+const Options& options() {
+    static const Options v = [] {
+        Options o;
+        if (const char* e = getenv("RX_VK_QSSR_OPTIONS")) o.bits = (uint32_t)atoi(e) & (2u | 8u);
+        if (const char* e = getenv("RX_VK_QSSR_SHARPNESS"); e && *e) o.sharpness = std::clamp((float)atoi(e) / 100.0f, 0.0f, 1.0f);
+        return o;
+    }();
+    return v;
+}
+
 bool module_there() {   // (asked once: one look at a file's name)
     static const bool yes = [] {
         FILE* f = fopen(QSSR_MODULE, "rb");
@@ -282,6 +298,8 @@ int32_t draw(VkCommandBuffer cmd, const TemporalFrame& f, const char** why) {
     q.nearZ = f.near_z > 0.0f && std::isfinite(f.near_z) ? f.near_z : camera.near_plane;
     q.farZ = std::isfinite(f.far_z) && f.far_z > q.nearZ ? std::min(f.far_z, q.nearZ * 1e6f) : q.nearZ * 1e6f;   // (it takes no endless one)
 
+    q.optionFlags = options().bits, q.sharpness = options().sharpness;
+
     qs::Block block;
     if (!s.up->idle.empty()) block = s.up->idle.back(), s.up->idle.pop_back();
     else if (*why = "no block for its commands"; s.up->blocks >= kBlocks || !qs::make_block(block)) return QSSR_BRIDGE_ERR_OUT_OF_MEMORY;
@@ -327,8 +345,8 @@ bool evaluate(VkCommandBuffer cmd, const TemporalFrame& f) {
     s.failures = 0;
     if (!s.told) {
         s.told = true;
-        logf("vk: Base PS5 QSSR on the chain, in place of FSR 4: %ux%u -> %ux%u, jitter %+.3f %+.3f px of %u phases, near %.3f, far %.1f", f.render_w,
-             f.render_h, f.output.width, f.output.height, f.jitter[0], f.jitter[1], f.jitter_phases, f.near_z, f.far_z);
+        logf("vk: Base PS5 QSSR on the chain, in place of FSR 4: %ux%u -> %ux%u, jitter %+.3f %+.3f px of %u phases, near %.3f, far %.1f, options %u, sharpening %.2f", f.render_w,
+             f.render_h, f.output.width, f.output.height, f.jitter[0], f.jitter[1], f.jitter_phases, f.near_z, f.far_z, options().bits, (double)options().sharpness);
     }
     return true;
 }

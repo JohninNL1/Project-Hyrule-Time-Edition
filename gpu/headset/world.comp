@@ -1,0 +1,356 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The world round the player (world.h): both eyes from the one picture the game drew from between them, and its depth, for where the head is
+// now. An eye that is at O in the picture's camera, and looks in direction c0 of it, has in front of it the places c0 + n (O.xy + c0 O.z) of the
+// picture, n being 1 / metres: far away (n = 0) only the turn counts, and the nearer a thing the more it has moved to the side. After VIVR's stereo (vivr-qssr native/m3b3/vrstereo.comp, GPL-3.0-or-later), with a search of its own.
+// One module a pass (-DPASS_...):
+//  NEAR   the depth as 1 / metres, each texel the nearest of its cross (an upscaled edge is wider than its depth), and that one's motion
+//  TILES  the nearest of each 32x8 of them: how far the search has to look
+//  HUD    what the game drew over the picture after its upscale, as a layer: its own colour, and how much shows through. The rule is
+//         gpu/vk/shaders/fg_hud_layer.comp's, made to work in the dark too; what is not known yet is
+//         a shadow where it is only darker, and solid elsewhere
+//  WIPE, MOVE, LAND  the world between two of the game's pictures (between.h): each picture's texels at their place at that time, the nearest of
+//         those that fall on a texel (the newer picture's before the older one's, which only fills what that one hides), and from there how far
+//         it moved and which of the two pictures can see it. After VIVR's BLEND (vivr-qssr native/m3b3, GPL-3.0-or-later) and this
+//         program's own gpu/vk/shaders/fg_motion.comp
+//  EYES   for each of an eye's pixels the nearest surface that lands on it, and over it the HUD on its panel. Where the player looks each pixel
+//         is looked for and the picture is read through a Catmull-Rom filter and sharpened (AMD's CAS, its light form), as VIVR does it;
+//         elsewhere one look serves four pixels. One invocation: 2x2 pixels
+// (tests/test_headset_world_shader.py runs all of them as C++, and makes world_comp_spv.h: --write)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#if defined(PASS_NEAR)
+layout(binding = 0) uniform sampler2D depth_in;
+layout(binding = 1, r32f) uniform writeonly image2D nearness;
+layout(binding = 2) uniform sampler2D motion_in;                    // in its texels, toward the frame before (moves 0: not known)
+layout(binding = 3, rg16f) uniform writeonly image2D motion;
+layout(push_constant) uniform P { ivec2 size; vec2 view; int moves; } pc;   // 1 / metres = (depth - view.x) * view.y
+const uint MOST = 0x457A0000u;                                      // (4000 texels; as bits: a compiler may take a comparison with a NaN either way)
+bool wrong(float v) { return (floatBitsToUint(v) & 0x7FFFFFFFu) > MOST; }
+float at(ivec2 p) {
+    float v = (texelFetch(depth_in, clamp(p, ivec2(0), pc.size - 1), 0).x - pc.view.x) * pc.view.y;
+    return v > 0.0 && v < 20.0 ? v : 0.0;                           // (nearer than 5 cm, or not a number: far away)
+}
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    float best = at(o);
+    ivec2 of = o;
+    for (int k = 0; k < 4; k++) {
+        ivec2 q = o + (k < 2 ? ivec2(k * 2 - 1, 0) : ivec2(0, k * 2 - 5));
+        float v = at(q);
+        if (v > best * 1.05 + 0.002) best = v, of = q;
+    }
+    vec2 m = pc.moves != 0 ? texelFetch(motion_in, clamp(of, ivec2(0), pc.size - 1), 0).xy : vec2(0.0);
+    if (wrong(m.x) || wrong(m.y)) m = vec2(0.0);
+    imageStore(nearness, o, vec4(best));
+    imageStore(motion, o, vec4(m, 0.0, 0.0));
+}
+
+#elif defined(PASS_TILES)
+layout(binding = 0) uniform sampler2D nearness;
+layout(binding = 1, r32f) uniform writeonly image2D tiles;
+layout(push_constant) uniform P { ivec2 size; } pc;
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy) * ivec2(32, 8);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    float best = 0.0;
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 32; x++) best = max(best, texelFetch(nearness, min(o + ivec2(x, y), pc.size - 1), 0).x);
+    imageStore(tiles, ivec2(gl_GlobalInvocationID.xy), vec4(best));
+}
+
+#elif defined(PASS_HUD)
+layout(binding = 0) uniform sampler2D before;                       // the picture before the HUD, and as presented
+layout(binding = 1) uniform sampler2D after;
+layout(binding = 2) uniform sampler2D prev_before;                  // the frame before's
+layout(binding = 3) uniform sampler2D prev_after;
+layout(binding = 4, rgba16f) uniform image2D fit;                   // kept: sum dS.dD, sum dS.dS, frames in it
+layout(binding = 5, rgba8) uniform writeonly image2D layer;         // sqrt(its colour), (1 + 254 * how much shows through) / 255
+layout(push_constant) uniform P { ivec2 size; int prev; } pc;
+bool same(vec3 a, vec3 b) { return all(equal(a, b)); }
+// enough has changed behind the pixel that the picture's rounding (1.6 % of a value) is not taken for what shows through
+bool known(vec4 f, vec3 s) { return f.z >= 2.0 && f.y >= 0.01 * dot(s, s) + 1e-5; }
+bool explains(vec3 s1, vec3 d1, vec3 s0, vec3 d0, float t) {
+    vec3 err = abs((d1 - d0) - t * (s1 - s0));
+    vec3 lim = 0.025 * (abs(d1) + abs(d0) + t * (abs(s1) + abs(s0))) + 1.0 / 1024.0;
+    return all(lessThanEqual(err, lim));
+}
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(g, pc.size))) return;
+    vec3 s1 = texelFetch(before, g, 0).xyz, d1 = texelFetch(after, g, 0).xyz;
+    if (same(s1, d1)) {                                             // (nothing over it: most of the picture)
+        imageStore(layer, g, vec4(0.0, 0.0, 0.0, 1.0));
+        if (pc.prev == 0) imageStore(fit, g, vec4(0.0));
+        return;
+    }
+    vec4 f = pc.prev != 0 ? imageLoad(fit, g) : vec4(0.0);
+    if (!(f.y >= 0.0 && f.y <= 1e4 && abs(f.x) <= 1e4 && f.z >= 0.0 && f.z <= 255.0)) f = vec4(0.0);
+    // not known: what is only darker than the scene is a shadow, anything else is solid
+    float through = all(lessThanEqual(d1, s1)) ? min(d1.x / max(s1.x, 1e-6), min(d1.y / max(s1.y, 1e-6), d1.z / max(s1.z, 1e-6))) : 0.0;
+    vec3 own = d1 - through * s1;
+    if (pc.prev != 0) {
+        vec3 s0 = texelFetch(prev_before, g, 0).xyz, d0 = texelFetch(prev_after, g, 0).xyz;
+        if (!same(s0, d0)) {
+            if (known(f, s1) && !explains(s1, d1, s0, d0, clamp(f.x / f.y, 0.0, 1.0))) f = vec4(0.0);   // (the HUD changed: anew)
+            else {
+                vec3 ds = s1 - s0, dd = d1 - d0;
+                float change = dot(ds, ds);
+                if (change > 1e-8) f = vec4(0.95 * f.x + dot(ds, dd), 0.95 * f.y + change, min(f.z + 1.0, 255.0), 0.0);
+                if (known(f, s1)) {
+                    float t = clamp(f.x / f.y, 0.0, 1.0);
+                    if (explains(s1, d1, s0, d0, t)) own = max(d1 - t * s1, vec3(0.0)), through = t;
+                }
+            }
+        }
+    }
+    imageStore(fit, g, f);
+    imageStore(layer, g, vec4(sqrt(clamp(own, 0.0, 1.0)), (1.0 + through * 254.0) / 255.0));
+}
+
+#elif defined(PASS_WIPE)
+layout(binding = 0, r32ui) uniform writeonly uimage2D keys;
+layout(push_constant) uniform P { ivec2 size; } pc;
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(o, pc.size))) imageStore(keys, o, uvec4(0u));
+}
+
+#elif defined(PASS_MOVE)
+// A key: the newer picture's (1 bit), how near (15), and where it comes from (8 and 8: texels to there + 128). 0: nothing came
+layout(binding = 0) uniform sampler2D nearness;
+layout(binding = 1) uniform sampler2D motion;
+layout(binding = 2, r32ui) uniform uimage2D keys;
+layout(push_constant) uniform P { ivec2 size; float by; int newer; } pc;   // by: how much of its motion to its place at that time
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    vec2 by = texelFetch(motion, o, 0).xy * pc.by;
+    if (!(abs(by.x) < 126.0 && abs(by.y) < 126.0)) return;          // (too fast for a key: its place is filled from beside it)
+    uint near = packHalf2x16(vec2(clamp(texelFetch(nearness, o, 0).x, 0.0, 20.0), 0.0)) & 0x7FFFu;
+    ivec2 low = ivec2(floor(vec2(o) + by));
+    for (int j = 0; j < 4; j++) {
+        ivec2 q = low + ivec2(j & 1, j >> 1), from = o - q + 128;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, pc.size))) continue;
+        imageAtomicMax(keys, q, (pc.newer != 0 ? 0x80000000u : 0u) | near << 16 | uint(from.x) << 8 | uint(from.y));
+    }
+}
+
+#elif defined(PASS_LAND)
+layout(binding = 0) uniform sampler2D nearness;                     // the newer picture's
+layout(binding = 1) uniform sampler2D motion;
+layout(binding = 2) uniform sampler2D nearness0;                    // the older one's
+layout(binding = 3) uniform sampler2D motion0;
+layout(binding = 4, r32ui) uniform readonly uimage2D keys;
+layout(binding = 5, r32f) uniform writeonly image2D near_then;
+layout(binding = 6, rgba16f) uniform writeonly image2D between;       // toward the older picture, and how much of that one is shown (0 to 1)
+layout(push_constant) uniform P { ivec2 size; float part; } pc;
+vec3 of(uint k, ivec2 o) {                                          // (what came to o: its motion, 1 / metres)
+    ivec2 p = clamp(o + ivec2(int(k >> 8 & 255u), int(k & 255u)) - 128, ivec2(0), pc.size - 1);
+    return k >> 31 != 0u ? vec3(texelFetch(motion, p, 0).xy, texelFetch(nearness, p, 0).x) : vec3(texelFetch(motion0, p, 0).xy, texelFetch(nearness0, p, 0).x);
+}
+float metres(float n) { return n > 0.00001 ? 1.0 / n : 100000.0; }
+bool inside(vec2 p) { return all(greaterThanEqual(p, vec2(0.0))) && all(lessThan(p, vec2(pc.size))); }
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy), last = pc.size - 1;
+    if (any(greaterThanEqual(o, pc.size))) return;
+    uint k = imageLoad(keys, o).x;
+    vec3 v = vec3(0.0);
+    if (k != 0u) v = of(k, o);
+    else {
+        // nothing came here: as the farthest of what is beside it, looked for in eight directions, further and further out
+        float far = 1e9;
+        for (int i = 0; i < 8; i++) {
+            ivec2 way = i < 4 ? ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5) : ivec2((i & 1) * 2 - 1, (i & 2) - 1);
+            for (int d = 1; d <= 32; d += d) {
+                ivec2 q = o + way * d;
+                if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, last))) break;
+                uint there = imageLoad(keys, q).x;
+                if (there == 0u) continue;
+                vec3 w = of(there, q);
+                if (w.z < far) far = w.z, v = w;
+                break;
+            }
+        }
+        if (far > 1e8) v = vec3(texelFetch(motion, o, 0).xy, texelFetch(nearness, o, 0).x);
+    }
+    vec2 c = vec2(o) + 0.5, p0 = c + v.xy * pc.part, p1 = c - v.xy * (1.0 - pc.part);   // where the two pictures hold it
+    bool in0 = inside(p0), in1 = inside(p1);
+    ivec2 t0 = clamp(ivec2(p0), ivec2(0), last), t1 = clamp(ivec2(p1), ivec2(0), last);
+    float n0 = texelFetch(nearness0, t0, 0).x, n1 = texelFetch(nearness, t1, 0).x, z = metres(v.z), z0 = metres(n0), z1 = metres(n1);
+    bool see0 = in0 && z0 > z * 0.985 - 0.02 && z0 < z * 1.35 + 2.0, see1 = in1 && z1 > z * 0.985 - 0.02 && z1 < z * 1.35 + 2.0;
+    if (see0 && see1 && z0 < z * 1.05 + 0.3) {                      // (feet on the ground: as far away as it, but moving otherwise)
+        vec2 m0 = texelFetch(motion0, t0, 0).xy;
+        float speed = max(length(v.xy), length(m0));
+        if (speed > 3.0 && length(m0 - v.xy) > max(3.5, 0.45 * speed)) see0 = false;
+    }
+    if (!see0 && !see1) see0 = in0 && (!in1 || z0 > z1), see1 = !see0;   // (what both hide: the one that is further away there)
+    if (see0 && see1) v.z = mix(n0, n1, pc.part);
+    imageStore(near_then, o, vec4(v.z));
+    imageStore(between, o, vec4(v.xy, see0 == see1 ? 1.0 - pc.part : see0 ? 1.0 : 0.0, 1.0));
+}
+
+#elif defined(PASS_EYES)
+layout(binding = 0) uniform sampler2D scene;                        // the picture before its HUD, in linear light
+layout(binding = 1) uniform sampler2D nearness;
+layout(binding = 2) uniform sampler2D tiles;
+layout(binding = 3) uniform sampler2D layer;
+layout(binding = 5) uniform sampler2D before;                       // between two pictures: the older one, and LAND's
+layout(binding = 6) uniform sampler2D between;
+#ifdef TEST_AS_CPP
+layout(binding = 4, rgba8) uniform writeonly image2D eyes;
+void put(ivec2 p, vec3 c) { imageStore(eyes, p, vec4(c, 1.0)); }
+#else
+layout(binding = 4, std430) writeonly buffer Eyes { uint pixels[]; };
+void put(ivec2 p, vec3 c);
+#endif
+layout(push_constant) uniform View {
+    vec4 panel;       // the eyes' turn and places as seen from the HUD's panel (screen.comp)
+    vec4 panel_eye[2];
+    vec4 turned;      // and in the camera the picture was drawn with
+    vec4 moved[2];
+    vec4 tangents;    // outside, inside, up, down
+    vec4 screen;      // the panel: distance, half width, half height
+    vec4 world;       // the picture's lens: half width, half height; how much sharpened; how far between the two pictures (1: scene as it is)
+    vec4 look;        // where it is sharp (gaze.h gaze_cone_at)
+    ivec2 size;       // one eye
+    ivec2 render;     // the depth
+} pc;
+#ifndef TEST_AS_CPP
+void put(ivec2 p, vec3 c) { pixels[p.y * 2 * pc.size.x + p.x] = packUnorm4x8(vec4(c, 1.0)); }
+#endif
+const float kMost = 47.0;                                           // (of the depth's texels a thing may move)
+
+vec3 turn(vec4 q, vec3 p) { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
+float near_at(ivec2 p) { return texelFetch(nearness, clamp(p, ivec2(0), pc.render - 1), 0).x; }
+float moved_at(vec2 p, float by) { return min(near_at(ivec2(floor(p))) * by, kMost); }
+// how far the surface at p (texels) moves: between the texels of one surface a mix of them
+float smooth_moved(vec2 p, float by) {
+    vec2 at = p - 0.5, low = floor(at), f = at - low;
+    ivec2 i = ivec2(low);
+    float a = near_at(i), b = near_at(i + ivec2(1, 0)), c = near_at(i + ivec2(0, 1)), d = near_at(i + ivec2(1, 1));
+    float most = max(max(a, b), max(c, d)), least = min(min(a, b), min(c, d));
+    if ((most - least) * by > 0.08 * most * by + 0.05) return moved_at(p, by);
+    return min(mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * by, kMost);
+}
+// where direction t is in the picture (texels of its depth), and how light: beside the picture its edge goes on for a while, darker and darker
+vec3 place(vec2 t, vec2 scale) {
+    vec3 d = turn(pc.turned, vec3(t, -1.0));
+    if (d.z > -0.05) return vec3(0.0);                              // (beside and behind what was drawn)
+    vec2 c0 = d.xy / -d.z, beside = max(abs(c0) / pc.world.xy - 1.0, vec2(0.0));
+    vec2 p = clamp(vec2(c0.x + pc.world.x, pc.world.y - c0.y) * scale, vec2(0.5), vec2(pc.render) - 0.5);
+    return vec3(p, clamp(1.0 - max(beside.x, beside.y) * 5.0, 0.0, 1.0));
+}
+// how far from p what an eye sees there lies along the way. Looked for along the line of places that can be in front of it, from the nearest
+// there may be down: the first surface that is as far along the line as its own distance says is the one the eye sees
+float found(vec2 p, vec2 way, float by) {
+    ivec2 last = (pc.render + ivec2(31, 7)) / ivec2(32, 8) - 1;
+    float near = 0.0;
+    for (int i = 0; i < 7; i++) near = max(near, texelFetch(tiles, clamp(ivec2(floor(p + way * (float(i) * 8.0))) / ivec2(32, 8), ivec2(0), last), 0).x);
+    float a = ceil(min(near * by, kMost)), here = 0.0, behind = -1.0;
+    for (int i = 0; i < 49; i++) {
+        here = moved_at(p + way * a, by);
+        if (here >= a || a <= 0.0) break;
+        behind = here;
+        a -= 1.0;
+    }
+    if (behind >= 0.0 && here - a > 1.25) {
+        // between two surfaces: the near one is not here, and the far one was hidden behind it. What is beside the edge, mirrored
+        float edge = a + 1.0, back = edge + 1.5 + max(edge - behind, 0.0);
+        if (moved_at(p + way * back, by) > behind + 1.25) back = edge + 1.5;
+        return back;
+    }
+    for (int i = 0; i < 3; i++) a = smooth_moved(p + way * a, by);
+    return a;
+}
+vec3 picture(int of, vec2 uv) { return of == 0 ? textureLod(scene, uv, 0.0).xyz : textureLod(before, uv, 0.0).xyz; }
+vec3 catmull_rom(int of, vec2 uv, vec2 size) {                              // (9 looks: the two middle weights of each way in one)
+    vec2 p = uv * size - 0.5, tc = floor(p) + 0.5, f = p - floor(p);
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+    vec2 a = (tc - 1.0) / size, b = (tc + w2 / w12) / size, d = (tc + 2.0) / size;
+    vec3 r = (picture(of, vec2(a.x, a.y)) * w0.x + picture(of, vec2(b.x, a.y)) * w12.x + picture(of, vec2(d.x, a.y)) * w3.x) * w0.y;
+    r = r + (picture(of, vec2(a.x, b.y)) * w0.x + picture(of, vec2(b.x, b.y)) * w12.x + picture(of, vec2(d.x, b.y)) * w3.x) * w12.y;
+    r = r + (picture(of, vec2(a.x, d.y)) * w0.x + picture(of, vec2(b.x, d.y)) * w12.x + picture(of, vec2(d.x, d.y)) * w3.x) * w3.y;
+    return max(r, vec3(0.0));
+}
+// the picture at uv, as fine as asked (0 to 1). per: one of the eye's pixels
+vec3 fine_picture(int of, vec2 uv, vec2 per, float fine) {
+    if (fine <= 0.0) return picture(of, uv);
+    vec2 size = vec2(textureSize(scene, 0));
+    vec3 c = catmull_rom(of, uv, size);
+    if (fine < 1.0) c = mix(picture(of, uv), c, fine);
+    if (pc.world.z <= 0.0) return c;
+    vec2 one = max(1.0 / size, per);
+    vec3 n = sqrt(picture(of, uv - vec2(0.0, one.y))), s = sqrt(picture(of, uv + vec2(0.0, one.y)));
+    vec3 w = sqrt(picture(of, uv - vec2(one.x, 0.0))), e = sqrt(picture(of, uv + vec2(one.x, 0.0))), m = sqrt(c);
+    vec3 least = min(m, min(min(n, s), min(w, e))), most = max(m, max(max(n, s), max(w, e)));
+    vec3 room = sqrt(clamp(min(least, 1.0 - most) / max(most, vec3(0.00001)), 0.0, 1.0));
+    vec3 weight = room * (-fine / mix(8.0, 5.0, clamp(pc.world.z, 0.0, 1.0)));
+    m = clamp((m + (n + s + w + e) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+    return m * m;
+}
+// what is at p (texels of the depth): from the picture, or between two of them from both, or from the one that can see it
+vec3 world_at(vec2 p, vec2 per, float fine) {
+    vec2 size = vec2(pc.render);
+    if (pc.world.w >= 1.0) return fine_picture(0, p / size, per, fine);
+    vec4 m = texelFetch(between, clamp(ivec2(floor(p)), ivec2(0), pc.render - 1), 0);
+    vec2 newer = (p - m.xy * (1.0 - pc.world.w)) / size, older = (p + m.xy * pc.world.w) / size;
+    if (m.z <= 0.0) return fine_picture(0, newer, per, fine);
+    if (m.z >= 1.0) return fine_picture(1, older, per, fine);
+    vec3 a = fine_picture(1, older, per, fine), b = fine_picture(0, newer, per, fine), d = abs(a - b);
+    // where the two do not agree the motion is not this thing's own (hair, smoke, water): the nearer picture alone, or both would be seen
+    return mix(mix(b, a, m.z), pc.world.w < 0.5 ? a : b, smoothstep(0.094, 0.22, max(d.x, max(d.y, d.z))));
+}
+vec2 panel_at(int e, vec2 t) {                                      // (0..1 on the panel; far outside when it is behind)
+    vec3 d = turn(pc.panel, vec3(t, -1.0));
+    if (d.z > -1e-4) return vec2(-9.0);
+    float k = (-pc.screen.x - pc.panel_eye[e].z) / d.z;
+    if (k <= 0.0) return vec2(-9.0);
+    vec2 h = pc.panel_eye[e].xy + k * d.xy;
+    return 0.5 + 0.5 * vec2(h.x, -h.y) / pc.screen.yz;
+}
+float encoded(float v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+float fine_at(vec2 t) { return clamp(dot(pc.look.xyz, vec3(t, 1.0)) / sqrt(dot(t, t) + 1.0) - pc.look.w, 0.0, 1.0); }
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy) * 2;
+    if (g.x >= 2 * pc.size.x || g.y >= pc.size.y) return;
+    int e = g.x >= pc.size.x ? 1 : 0;
+    vec2 per = vec2(pc.tangents.x + pc.tangents.y, pc.tangents.z + pc.tangents.w) / vec2(pc.size), scale = vec2(pc.render) / (2.0 * pc.world.xy);
+    vec2 first = vec2(-(e == 0 ? pc.tangents.x : pc.tangents.y) + (float(g.x - e * pc.size.x) + 0.5) * per.x, pc.tangents.z - (float(g.y) + 0.5) * per.y);
+    vec2 middle = first + vec2(0.5, -0.5) * per;
+    bool each = fine_at(middle) > 0.0;
+    vec2 way = vec2(0.0);
+    float by = 1.0, a = 0.0;
+    for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        vec2 t = first + vec2(o.x, -o.y) * per;
+        if (each || k == 0) {
+            vec2 at = each ? t : middle;
+            vec3 from = place(at, scale), d = turn(pc.turned, vec3(at, -1.0));
+            if (from.z > 0.0) {
+                way = (pc.moved[e].xy + d.xy / -d.z * pc.moved[e].z) * vec2(scale.x, -scale.y);
+                by = max(length(way), 0.0001);                      // (texels for each 1 / metre)
+                way = way / by;
+                a = found(from.xy, way, by);
+            }
+        }
+        vec3 p = place(t, scale), c = vec3(0.0);
+        if (p.z > 0.0) c = clamp(world_at(p.xy + way * a, per / (2.0 * pc.world.xy), each ? fine_at(t) : 0.0) * p.z, 0.0, 1.0);
+        vec2 uv = panel_at(e, t);
+        if (all(greaterThanEqual(uv, vec2(-0.01))) && all(lessThanEqual(uv, vec2(1.01)))) {
+            // four places of the pixel, each a look at 2x2 of the layer's: one eye pixel covers about 3 of them each way
+            vec4 l = vec4(0.0);
+            for (int i = 0; i < 4; i++) {
+                vec2 at = panel_at(e, t + vec2((i & 1) != 0 ? 0.25 : -0.25, (i & 2) != 0 ? 0.25 : -0.25) * per);
+                vec4 v = vec4(0.0, 0.0, 0.0, 1.0);
+                if (all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)))) v = textureLod(layer, at, 0.0);
+                l += vec4(v.xyz * v.xyz, clamp((v.w * 255.0 - 1.0) / 254.0, 0.0, 1.0)) * 0.25;
+            }
+            c = clamp(l.xyz + l.w * c, 0.0, 1.0);
+        }
+        put(g + o, vec3(encoded(c.x), encoded(c.y), encoded(c.z)));
+    }
+}
+#endif

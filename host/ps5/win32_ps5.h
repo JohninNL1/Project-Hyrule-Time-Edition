@@ -49,7 +49,8 @@ int hos_ps5_dlclose(void *module);
 #define dlclose hos_ps5_dlclose
 
 /* The title's executable and its folder: /app0 is the title folder, where image.bin, romfs/ and user/ go */
-#define HOS_PS5_EXE "/app0/eboot.bin"
+#define HOS_PS5_EXE hos_ps5_exe()   /* (/app0/eboot.bin; a title without the game's files names the installed game's: game_folder.h) */
+const char *hos_ps5_exe(void);
 
 /* The writable folder for everything the title makes while it runs (cache, logs, saves, settings, swap): outside the
    package when /app0 is read-only. HOS_PS5_DATA overrides it; no trailing slash. */

@@ -272,6 +272,12 @@ int main() {
         CHECK(prepare(1600, 900, 3200, 1800) == 2 && prepare(1600, 900, 3200, 1800) == 1 && qssr_draws());
         return puts("OK"), 0;
     }
+    if (mode == "options") {   // (QSSR's own settings by hand: only the two it takes, and its sharpening from 0 to 1)
+        f.reset = true;
+        CHECK(e.evaluate(cmd, f) && emits.size() == 1 && emits[0].f.optionFlags == (uint32_t)atoi(getenv("T_FLAGS")));
+        CHECK(std::fabs(emits[0].f.sharpness - (float)atof(getenv("T_SHARP"))) < 1e-5f);
+        return puts("OK"), 0;
+    }
     f.reset = true;
     CHECK(e.evaluate(cmd, f) && emits.size() == 1);
     CHECK(recorded.size() == 600 && !memcmp(recorded.data(), words, sizeof words));    // (all of it, in order, in this command buffer)
@@ -340,6 +346,8 @@ def main():
         run("reversed", T_REVERSED="1")
         run("odd")
         run("other")
+        run("options", T_FLAGS="10", T_SHARP="0.15", RX_VK_QSSR_OPTIONS="10", RX_VK_QSSR_SHARPNESS="15")
+        run("options", T_FLAGS="2", T_SHARP="1", RX_VK_QSSR_OPTIONS="7", RX_VK_QSSR_SHARPNESS="400")
         run("emit")
         run("export")
         run("create", T_RC="0x7fff0004", T_WORD="would not start")
@@ -373,7 +381,7 @@ def main():
     submit = host[host.index("int32_t __wrap_sceAgcDriverSubmitDcb(void *description) {"):]
     assert "extern void qssrStreamSubmitting(const void *description) __attribute__((weak));" in host
     assert submit.index("if (qssrStreamSubmitting) qssrStreamSubmitting(description);") < submit.index("__real_sceAgcDriverSubmitDcb")
-    assert users == ["picture_mode.c", "ps5_picture_mode.h", "qssr_stream.cpp", "qssr_stream.h", "qssr_vulkan_export.cpp", "qssr_vulkan_export.h", "vk_main.cpp", "vk_menu.cpp", "vk_qssr_loader.h",
+    assert users == ["between.h", "picture_mode.c", "ps5_picture_mode.h", "ps5_vr_picture.h", "qssr_stream.cpp", "qssr_stream.h", "qssr_vulkan_export.cpp", "qssr_vulkan_export.h", "vk_main.cpp", "vk_menu.cpp", "vk_qssr_loader.h",
                      "vk_qssr_ps5.cpp", "vk_qssr_ps5.h", "vk_temporal.cpp", "vk_temporal.h", "win32_ps5.c"], users
     print("PASS: QSSR draws where its module is, in the frame's own command buffer, and steps aside for FSR 4 when anything is wrong")
 
