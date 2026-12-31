@@ -1,4 +1,4 @@
-/* The DualSense's light bar and triggers (pad_feel.h), two rows of the menu's Controls tab, each off at first and changed at once. After Longshot Oberon 4.6.0's
+/* The DualSense's light bar and triggers (pad_feel.h), two rows of the menu's Controls tab, each on at first and changed at once. After Longshot Oberon 4.6.0's
    host/ps5/pad_feel.c; where the hero's action is read comes from Pulse of Time there (github.com/Balemuni/pulse-of-time, GPL-3.0).
 
    Light bar: the hearts left, green over yellow to red, and a slow beat on the last one. Trigger feel: R2 pulls like a string while the bow or the slingshot is

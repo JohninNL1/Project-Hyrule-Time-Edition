@@ -5111,6 +5111,10 @@ void menu_init() {
     if (done) return;
     done = true;
     picture_mode_read(), ps5_rows_find();
+#ifdef __PROSPERO__
+    // (the console's own features: on where the settings file does not name them, as in PREMADE-PROFILES)
+    opts.pad_light = opts.pad_triggers = opts.pad_speaker = 1, opts.audio_output = 2;
+#endif
     for (auto& count : item_counts) count.store(-1, std::memory_order_relaxed);
     bool has_options = false;
     bool has_output = false;   // (an output_res= line: the Output resolution chosen; none: hos_output_default, as the host)

@@ -8,8 +8,8 @@ Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a
 - **4K at 60** on a base PS5. The game draws 40 frames a second, and they are made up to an even 60. The PS5's own upscaler (QSSR) scales them to 4K.
 - **4K at 30** with AMD FSR 4, without anything from your PS5.
 - **It starts in seconds.** All shaders are prepared on your computer, so the PS5 never has to.
-- **DualSense:** motion controls and HD rumble, and in the settings also the light bar, trigger feel, sounds from the controller's speaker, and its microphone for the ocarina.
-- **5.1 surround sound**, PlayStation buttons in the game's own texts, and a settings menu.
+- **DualSense:** motion controls, HD rumble, your hearts on the light bar, trigger tension for the bow, the hookshot and the fishing rod, and sounds from the controller's speaker: all on from the start. Its microphone for the ocarina is off until you turn it on in the settings.
+- **5.1 surround sound**, on from the start, PlayStation buttons in the game's own texts, and a settings menu.
 
 **There are no game files here, and nobody can give you one.** You need your own copy. The builder makes the title from it, on your own computer.
 

@@ -978,10 +978,14 @@ static int au_device_channels(void) { return hos_sdl_audio_channels(); }
    it. Read from the file, as host/nn_applet.c reads the Handheld profile: the game asks for its speakers only once,
    at its start */
 static int au_menu_output(void) {
-    FILE *f = fopen(hos_options_file(), "r");
-    if (!f) return 0;
-    char line[80];
+#ifdef __PROSPERO__
+    int v = 2;   /* (5.1 where the file does not say, as the menu's own value there: gpu/vk/vk_menu.cpp, menu_init) */
+#else
     int v = 0;
+#endif
+    FILE *f = fopen(hos_options_file(), "r");
+    if (!f) return v;
+    char line[80];
     while (fgets(line, sizeof line, f))
         if (!strncmp(line, "audio_output=", 13)) v = atoi(line + 13);
     fclose(f);
