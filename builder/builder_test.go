@@ -188,7 +188,7 @@ func start(t *testing.T) *try {
 	}
 	t.Cleanup(log.close)
 	x.b = &build{options: options{game: x.game, out: filepath.Join(x.home, outName)}, ui: log, home: x.home, docker: &docker{ui: log}, ctx: context.Background(),
-		ask: func(string) string { return "" }, free: func(string) int { return 500 },
+		ask: func(string) string { return "" }, free: func(string) int { return 500 }, total: func() int { return 48 },
 		pause: func(ctx context.Context, d time.Duration) { x.waited += d; pause(ctx, min(d, 2*time.Millisecond)) }}
 	return x
 }
@@ -364,6 +364,15 @@ func TestStops(t *testing.T) {
 	}
 }
 
+func TestSmallComputer(t *testing.T) {
+	x := start(t)
+	x.b.total = func() int { return 7 }
+	x.fails("this computer has 7 GB", "16 GB")
+	if err := x.b.all(false); moreMemory != "" && strings.Contains(err.Error(), moreMemory) {
+		t.Fatalf("more memory for Docker does not help here: %v", err)
+	}
+}
+
 func TestAsksForRoomFirst(t *testing.T) {
 	x := start(t)
 	x.b.free = func(string) int { return 20 }
@@ -474,7 +483,7 @@ func TestOptions(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	for _, c := range [][3]int{{16, 8, 8}, {16, 16, 8}, {32, 24, 16}, {48, 24, 19}, {64, 32, 25}, {128, 20, 20}} {
+	for _, c := range [][3]int{{12, 24, 8}, {14, 24, 8}, {16, 8, 8}, {16, 16, 8}, {32, 24, 16}, {48, 24, 19}, {64, 32, 25}, {128, 20, 20}} {
 		if got := share(c[0], c[1]); got != c[2] {
 			t.Fatal(c, got)
 		}

@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	container    = "project-hyrule-builder"
-	volume       = "project-hyrule-build"
-	toolsImage   = "project-hyrule-build"
-	shadersImage = "johninnl/amdllpc:latest"
-	platform     = "linux/amd64"
-	needWork     = 55 // GB free for a build from nothing: Docker's volume and images took 48 (2026-12-31)
-	needTitle    = 18 // GB for the finished title
-	leastMemory  = 8  // GB for the build's container
+	container     = "project-hyrule-builder"
+	volume        = "project-hyrule-build"
+	toolsImage    = "project-hyrule-build"
+	shadersImage  = "johninnl/amdllpc:latest"
+	platform      = "linux/amd64"
+	needWork      = 55 // GB free for a build from nothing: Docker's volume and images took 48 (2026-12-31)
+	needTitle     = 18 // GB for the finished title
+	leastMemory   = 8  // GB for the build's container
+	leastComputer = 12 // GB: one with 16 that keeps some for its graphics shows less
 )
 
 type build struct {
@@ -32,6 +33,7 @@ type build struct {
 	ctx    context.Context
 	pause  func(context.Context, time.Duration)
 	free   func(string) int // GB free where a folder is
+	total  func() int       // GB of memory in this computer
 	ask    func(string) string
 
 	home, source string
@@ -119,13 +121,16 @@ func (b *build) ready() error {
 	if err != nil {
 		return err
 	}
-	total := int(totalMemory() / 1e9)
+	total := b.total()
 	b.cpus, b.gb = cpus, share(total, gb)
 	if b.memory > 0 {
 		b.gb = min(b.memory, gb)
 	}
 	if b.share == 0 {
 		b.share = 1
+	}
+	if b.memory == 0 && total > 0 && total < leastComputer {
+		return fmt.Errorf("this computer has %d GB of memory, and the build needs one with 16 GB or more", total)
 	}
 	if b.gb < leastMemory {
 		return fmt.Errorf("the build needs %d GB of memory in Docker; this computer has %d GB and Docker may use %d. %s", leastMemory, total, gb, moreMemory)
@@ -150,9 +155,9 @@ func (b *build) ready() error {
 	return b.emulation()
 }
 
-// share is how many GB the build takes: half of a small computer, less of a large one, never more than Docker has
+// share is how many GB the build takes: half of a small computer (and what it needs at the least), less of a large one, never more than Docker has
 func share(total, docker int) int {
-	want := total / 2
+	want := max(leastMemory, total/2)
 	if total > 32 {
 		want = max(16, total*4/10)
 	}

@@ -125,7 +125,7 @@ func run(args []string) int {
 	defer log.close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	b := &build{options: o, ui: log, home: home, docker: &docker{ui: log}, ctx: ctx, pause: pause, free: freeDisk,
+	b := &build{options: o, ui: log, home: home, docker: &docker{ui: log}, ctx: ctx, pause: pause, free: freeDisk, total: func() int { return int(totalMemory() / 1e9) },
 		ask: asker(os.Stdin, terminal(os.Stdin) && !o.yes)}
 	started := time.Now()
 	switch o.command {
