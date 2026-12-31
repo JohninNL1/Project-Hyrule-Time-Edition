@@ -1,11 +1,8 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,12 +11,10 @@ import (
 )
 
 const (
-	titleID   = "PPSA93339"
-	outName   = "PS5 title"
-	gameName  = "oot.nup" // what the title looks for on the PS5
-	qssrName  = "libScePsmlMfsr2b.prx"
-	qssrBytes = 969078
-	qssrHash  = "757ae2046fde3104548289a7908ec3b94a20eecff12a20fe2ea016bae84be75b"
+	titleID  = "PPSA93339"
+	outName  = "PS5 title"
+	gameName = "oot.nup" // what the title looks for on the PS5
+	qssrName = "libScePsmlMfsr2b.prx"
 	// (the game file is about 24 GB; a file far below that is another game, or a copy that stopped)
 	leastGame = 4 << 30
 )
@@ -136,7 +131,8 @@ func findGame(named string, folders []string, ask func(string) string) (string, 
 	return "", errors.New("no game file. Put your own .nup of Ocarina of Time (Switch 2, version 1.1.1) beside this program, or name it: hyrule-builder GAME.nup")
 }
 
-// findQSSR: the console's own upscaler module, when the person has it. None is fine; another file than the known one is not.
+// findQSSR: the console's own upscaler module, when the person has it. None is fine. Its size and checksum say nothing: backports and padded copies differ.
+// The build looks into the file (ps5/qssr_assets.py), and goes on with FSR 4 when it is something else.
 func findQSSR(named string, folders []string) (string, error) {
 	path := typed(named)
 	if named == "" {
@@ -154,18 +150,12 @@ func findQSSR(named string, folders []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(path)
+	info, err := os.Stat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New(path + " is not a file")
+	}
 	if err != nil {
 		return "", fmt.Errorf("the QSSR module cannot be read: %v", err)
-	}
-	defer f.Close()
-	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(f, 64<<20))
-	if err != nil {
-		return "", fmt.Errorf("the QSSR module cannot be read: %v", err)
-	}
-	if n != qssrBytes || hex.EncodeToString(hash.Sum(nil)) != qssrHash {
-		return "", fmt.Errorf("%s is not the module this build knows (%d bytes, SHA-256 %s). Without it the build works too: take the file away and start again", path, qssrBytes, qssrHash)
 	}
 	return path, nil
 }

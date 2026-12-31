@@ -13,7 +13,7 @@ Most people need only this. Download the builder from [Releases](https://github.
 
 | Option | What it does |
 | --- | --- |
-| `--qssr FILE` | Your own `libScePsmlMfsr2b.prx`. A file of that name beside the builder or beside the game is found without this |
+| `--qssr FILE` | Your own `libScePsmlMfsr2b.prx`: a dump or a backport, of any size. A file of that name beside the builder or beside the game is found without this |
 | `--out DIR` | Where the title goes. Otherwise the folder `PS5 title` beside the builder |
 | `--yes` | Asks nothing: accepts what has to be installed, and Docker's terms. For a start without a person |
 | `--jobs N`, `--memory GB` | At most so many files at once, and so much memory. Otherwise it chooses: half of the memory of a computer with 32 GB or less, 40 % of a larger one |
@@ -122,7 +122,7 @@ The base PS5 has an upscaler module of its own, `libScePsmlMfsr2b.prx`. A build 
 | Setting | What it does |
 | --- | --- |
 | `PS5_QSSR=1` | Compiles it in ([`gpu/vk/vk_qssr_ps5.cpp`](../gpu/vk/vk_qssr_ps5.cpp)), around the unchanged source of the shared bridge in [`third_party/qssr`](../third_party/qssr/PROVENANCE.md) (API v1, pinned in [`ps5/qssr_assets.py`](../ps5/qssr_assets.py)). `PS5_QSSR_BRIDGE=DIR` names another folder for it. |
-| `PS5_QSSR_PRX=FILE` | Puts your own module in the title folder, as `psml/libScePsmlMfsr2b.prx`. The build stops if the file is not the shipped one: 969,078 bytes, SHA-256 `757ae2046fde3104548289a7908ec3b94a20eecff12a20fe2ea016bae84be75b`. Your file is only read. The console's loader refuses it as it is (`0x80020008` on firmware 13.590.001), so the title gets a copy with the two version numbers a title's modules have, wrapped by `ps5-native-tool`. No code in it differs. `--check` tests the file without building. |
+| `PS5_QSSR_PRX=FILE` | Puts your own module in the title folder, as `psml/libScePsmlMfsr2b.prx`. Any copy will do: a dump, a backport for another firmware, wrapped already or not, with a packager's padding. Its size and checksum are no condition. The build looks for the eight functions that the title calls, at the places where it calls them. When they are not there, it says so and makes the title without the module: FSR 4 upscales. Your file is only read. The console's loader refuses a dump as it is (`0x80020008` on firmware 13.590.001), so the title gets a copy with the two version numbers a title's modules have, wrapped by `ps5-native-tool`. No code in it differs. Only the module of firmware 13.60 was played with; the build says when yours is another version. `--check` tests the file without building, and so does `python3 ps5/qssr_assets.py FILE`. |
 
 ```bash
 PS5_QSSR=1 PS5_QSSR_PRX=/path/to/libScePsmlMfsr2b.prx ./build-mac.sh /path/to/oot.nup

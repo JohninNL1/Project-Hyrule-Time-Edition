@@ -112,7 +112,7 @@ func fakeDocker(folder string, args []string) int {
 		}
 		if script == "title.sh" {
 			fmt.Println("[=====     ]  50% 5/10 host/hos_main.c (3 s; 0m03s so far)")
-			fakeTitle(filepath.Join(mounted(args, "/out"), titleID), strings.Contains(call, "PS5_QSSR=1"))
+			fakeTitle(filepath.Join(mounted(args, "/out"), titleID), strings.Contains(call, "PS5_QSSR=1") && !exists(filepath.Join(folder, "another module")))
 		}
 	}
 	return 0
@@ -445,12 +445,38 @@ func TestFindQSSR(t *testing.T) {
 	if got, err := findQSSR("", []string{d}); got != "" || err != nil {
 		t.Fatal(got, err)
 	}
-	os.WriteFile(filepath.Join(d, qssrName), make([]byte, qssrBytes), 0o644) // (the right size, other bytes)
-	if _, err := findQSSR("", []string{d}); err == nil || !strings.Contains(err.Error(), "not the module") {
-		t.Fatal(err)
+	path := filepath.Join(d, qssrName)
+	for _, n := range []int{927782, 930010, 969078, 973174} { // (backports, a dump, one with padding: the build looks into it, not this)
+		os.WriteFile(path, make([]byte, n), 0o644)
+		if got, err := findQSSR("", []string{d}); got != path || err != nil {
+			t.Fatal(n, got, err)
+		}
+	}
+	if _, err := findQSSR(d, nil); err == nil {
+		t.Fatal("a folder was taken")
 	}
 	if _, err := findQSSR(filepath.Join(d, "absent"), nil); err == nil {
 		t.Fatal("an absent file was taken")
+	}
+}
+
+// Any copy of the module is handed to the build. When the build leaves it out, the title is still made, and the guide does not promise QSSR.
+func TestBuildWithQSSR(t *testing.T) {
+	for _, used := range []bool{true, false} {
+		x := start(t)
+		x.b.qssr = filepath.Join(x.home, "a backport.prx")
+		os.WriteFile(x.b.qssr, []byte("some bytes"), 0o644)
+		if !used {
+			os.WriteFile(filepath.Join(x.fake, "another module"), nil, 0o644)
+		}
+		x.works()
+		if len(x.calls("PS5_QSSR_PRX=/game/qssr.prx")) != 1 {
+			t.Fatal("the build was not given the module")
+		}
+		guide, _ := os.ReadFile(filepath.Join(x.b.out, "HOW TO INSTALL.txt"))
+		if strings.Contains(string(guide), "the PS5's own QSSR.") != used {
+			t.Fatalf("used %v, and the guide says: %s", used, guide)
+		}
 	}
 }
 

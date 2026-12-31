@@ -345,8 +345,12 @@ def main(argv):
         qssr = ()
         if env.get("PS5_QSSR_PRX"):   # (the console's own upscaler module beside the game: off unless its file is named)
             assets = runpy.run_path(str(ROOT / "ps5/qssr_assets.py"))
-            print(f"QSSR module: {env['PS5_QSSR_PRX']}, SHA-256 {assets['verify_prx'](env['PS5_QSSR_PRX'])['sha256']}")
-            qssr = (assets["PRX_NAME"],)
+            module = assets["read_prx"](env["PS5_QSSR_PRX"])
+            print(f"QSSR module: {env['PS5_QSSR_PRX']}: {assets['described'](module)}")
+            if module["problem"]:   # (the build goes on without it)
+                del env["PS5_QSSR_PRX"]
+            else:
+                qssr = (assets["PRX_NAME"],)
         if args.check:
             return 0
         if windows and not env.get("PS5_PREPARED_CACHE"):

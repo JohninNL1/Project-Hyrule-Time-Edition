@@ -1,12 +1,12 @@
-"""The shipped base-PS5 QSSR module in the title folder (ps5/qssr_assets.py, called by ps5/build.py): only when PS5_QSSR_PRX names it, only from the
-exact shipped file, which is never changed. The title gets the copy the console's loader takes: two version numbers and the loader's wrapping differ,
-nothing else. The rules run here on a small stand-in with its own size and hash; the pins themselves are checked against the
-shipped file where PS5_QSSR_PRX is set for this test (read only)."""
+"""The console's QSSR module in the title folder (ps5/qssr_assets.py, called by ps5/build.py): only when PS5_QSSR_PRX names it, and from any copy of it. A
+dump, a backport, one that is wrapped already and one with a packager's padding all give the title the same file; what is another module is left out, with
+the reason. The file named is never changed. This runs on a small stand-in; PS5_QSSR_PRX may name real ones for this test (read only, ':' between them)."""
 from pathlib import Path
 import ast
 import hashlib
 import json
 import os
+import re
 import runpy
 import struct
 import subprocess
@@ -21,7 +21,44 @@ s = importlib.util.spec_from_file_location('ps5build', 'ps5/build.py'); b = impo
 jobs = b.jobs_for(os.path.join(b.OUT, 'rt64'), os.path.join(b.OUT, 'gen'))
 print('JOBS:' + json.dumps([jobs, b.qssr_link_flags()]))
 """
-SHIPPED = (969078, "757ae2046fde3104548289a7908ec3b94a20eecff12a20fe2ea016bae84be75b")
+CALLED = {"qK6Ll0jePDs": 0xd0, "P8Nv6GNg6Ik": 0xe0, "xzuzGRZyEtc": 0xf0, "gSu+8EdfrVI": 0x100, "+f2lu7RLR8w": 0x110, "TYJO30eBgDU": 0x120,
+          "SRRwSchoJ8Q": 0x130, "PZazHznDmRk": 0x140}   # (as the pinned bridge calls them)
+RECORD = b"\0\0\x22\0\x08libScePsmlMfsr2b:" + struct.pack("<IIII", 0x13000062, 0x07000001, 0x13000062, 0x07000001)
+
+
+def module(called=CALLED, versions=(0x13590001, 0x13000062), code=b"code"):
+    """A module's shape: two parts that are loaded, the loader's table and the symbols in the first, the version record behind them"""
+    names, symbols = b"\0", bytes(24)
+    for name, address in called.items():
+        symbols += struct.pack("<IBBHQQ", len(names), 0x12, 0, 1, address, 16)
+        names += name.encode() + b"#A#A\0"
+    symbols += struct.pack("<IBBHQQ", len(names), 0x12, 0, 0, 0, 0)   # (one that it asks of others)
+    names += b"imported###B#B\0"
+    first = bytearray(code.ljust(0x100, b"\xcc"))
+    first += struct.pack("<IIQII", 0x20, 0, 0, *versions) + bytes(8)
+    tags = len(first)
+    first += struct.pack("<8Q", 5, tags + 64 + len(symbols), 6, tags + 64, 0x6100003f, len(symbols), 0, 0) + symbols + names
+    parts = [(1, 0x400, 0, first), (1, 0x1000, 0x4000, b"data" * 9), (0x61000002, 0x500, 0x100, first[0x100:0x120]), (2, 0x400 + tags, tags, bytes(64)),
+             (0x6fffff01, 0x1100, 0, RECORD)]
+    data = bytearray(0x1100 + len(RECORD))
+    data[:0x40] = b"\x7fELF" + bytes(0x1c) + struct.pack("<Q", 0x40) + bytes(14) + struct.pack("<HH", 56, len(parts)) + bytes(6)
+    for i, (kind, offset, address, content) in enumerate(parts):
+        struct.pack_into("<IIQQQQQQ", data, 0x40 + 56 * i, kind, 4, offset, address, 0, len(content), len(content), 16)
+        if kind in (1, 0x6fffff01):
+            data[offset:offset + len(content)] = content
+    return bytes(data)
+
+
+def wrap(elf, magic=b"\x54\x14\xf5\xee", inside=0, before_record=0, flags=0x2804):
+    """The loader's wrapping: a table, the ELF's headers, each loaded part behind its checksums, the record. With zeros where packagers' tools put them"""
+    loads = [struct.unpack_from("<IIQQQQQQ", elf, 0x40 + 56 * i) for i in range(2)]
+    table, body, at = b"", bytes(inside), 0x20 + 4 * 32 + 0x40 + 5 * 56
+    for i, part in enumerate(loads):
+        table += struct.pack("<QQQQ", (i + 1) << 20 | 0x10004, at + len(body), 32, 32)
+        body += bytes(32)
+        table += struct.pack("<QQQQ", i << 20 | flags, at + len(body), part[5], part[5])
+        body += elf[part[2]:part[2] + part[5]]
+    return magic + bytes(20) + struct.pack("<HHI", 4, 0, 0) + table + elf[:0x40 + 5 * 56] + body + bytes(before_record) + elf[-len(RECORD):]
 
 
 def refused(call, *words):
@@ -114,91 +151,98 @@ esac
 
 def main():
     assets = runpy.run_path(str(ROOT / "ps5/qssr_assets.py"))
-    verify, stage = assets["verify_prx"], assets["stage_prx"]
-    assert (assets["PRX_BYTES"], assets["PRX_SHA256"]) == SHIPPED, "not the shipped module's size and hash"
+    look, stage, described = assets["read_prx"], assets["stage_prx"], assets["described"]
     assert assets["PRX_NAME"] == "psml/libScePsmlMfsr2b.prx"
+    # (the functions looked for are those the pinned bridge calls, where it calls them)
+    bridge_source = (ROOT / "third_party/qssr/qssr_vulkan_bridge.cpp").read_text()
+    assert assets["CALLED"] == CALLED and all(re.search(rf"\b0x0*{at:x}\b", bridge_source) for at in CALLED.values())
 
-    shipped = os.environ.get("PS5_QSSR_PRX")
-    if shipped:
-        assert verify(shipped) == {"bytes": SHIPPED[0], "sha256": SHIPPED[1]}
-    # (a module's shape: the loader's own table, whose two version numbers the console compares)
-    data = bytearray(b"\x7fELF" + bytes(range(256)) * 9)
-    struct.pack_into("<Q", data, 0x20, 0x40)
-    struct.pack_into("<HH", data, 0x36, 56, 2)
-    struct.pack_into("<IIQQQQQQ", data, 0x40, 1, 5, 0x300, 0, 0, 0x100, 0x100, 16)
-    struct.pack_into("<IIQQQQQQ", data, 0x40 + 56, 0x61000002, 4, 0x500, 0, 0, 0x40, 0x40, 16)
-    struct.pack_into("<II", data, 0x510, 0x13590001, 0x13000062)
-    loaders = bytearray(data)
-    struct.pack_into("<II", loaders, 0x510, 0x08050001, 0x02000009)
-    data, loaders = bytes(data), bytes(loaders)
-    pins = dict(PRX_BYTES=len(data), PRX_SHA256=hashlib.sha256(data).hexdigest())
-    for f in (verify, stage):
-        f.__globals__.update(pins)
+    real = [p for p in os.environ.get("PS5_QSSR_PRX", "").split(":") if p]
+    for path in real:
+        found = look(path)
+        assert found["module"] and not found["problem"], (path, described(found))
 
+    dump = module()
+    titles = module(versions=(0x08050001, 0x02000009))   # (the two numbers of a title's own modules)
     with tempfile.TemporaryDirectory() as td:
         folder = Path(td)
-        source, app = folder / "shipped file.prx", folder / "a title" / "PPSA93339"
-        source.write_bytes(data)
-        source.chmod(0o444)
-        before = source.stat()
-        tool = folder / "native tool"   # (ps5-native-tool self: the wrapping, and it taken off)
+        source, app = folder / "a file.prx", folder / "a title" / "PPSA93339"
+        tool = folder / "native tool"   # (ps5-native-tool self --sign)
         tool.write_text(f'''#!{sys.executable}
-import sys
+import os, runpy, sys
 a = sys.argv[1:]
 at = lambda k: a[a.index(k) + 1]
-assert a[0] == "self"
-if "--sign" in a: open(at("--out"), "wb").write(b"SELF" + open(at("--in"), "rb").read())
-else: open(at("--out"), "wb").write(open(at("--file"), "rb").read()[4:] + (b"!" if __import__("os").path.exists({str(folder / "spoil")!r}) else b""))
+assert a[:2] == ["self", "--sign"]
+data = runpy.run_path({str(Path(__file__).resolve())!r})["wrap"](open(at("--in"), "rb").read())
+open(at("--out"), "wb").write(data.replace(b"code", b"c0de") if os.path.exists({str(folder / "spoil")!r}) else data)
 ''')
         tool.chmod(0o755)
-        wrapped = b"SELF" + loaders
-        assert stage(source, app, tool) == {"bytes": len(wrapped), "sha256": hashlib.sha256(wrapped).hexdigest()}
         placed = app / "psml/libScePsmlMfsr2b.prx"
-        assert placed.read_bytes() == wrapped and [p.name for p in placed.parent.iterdir()] == [placed.name]
-        after = source.stat()
-        assert (before.st_size, before.st_mtime_ns, before.st_ctime_ns, before.st_mode) == \
-               (after.st_size, after.st_mtime_ns, after.st_ctime_ns, after.st_mode), "the shipped file was touched"
-        assert source.read_bytes() == data
-        stage(source, app, tool)   # (a second build into the same folder)
+        wanted = wrap(titles)
+
+        # one module, however it comes: the title always gets the same file
+        old = b"\x4f\x15\x3d\x1d"
+        backport = module(versions=(0x09040001, 0x04000031))
+        for name, data in (("a dump", dump), ("a dump with padding", dump + bytes(4096)), ("wrapped", wrap(dump)), ("a title's own", wanted),
+                           ("wrapped with padding", wanted + bytes(4096)), ("12 zeros before the record", wrap(dump, before_record=12)),
+                           ("12 zeros in the middle", wrap(dump, inside=12)), ("a backport", wrap(backport, old)),
+                           ("a backport with all of it", wrap(backport, old, 12, 12) + bytes(100))):
+            source.unlink(missing_ok=True)
+            source.write_bytes(data)
+            source.chmod(0o444)
+            before = source.stat()
+            assert stage(source, app, tool) == {"bytes": len(wanted), "sha256": hashlib.sha256(wanted).hexdigest()}, name
+            assert placed.read_bytes() == wanted and [p.name for p in placed.parent.iterdir()] == [placed.name], name
+            assert look(source)["sha256"] in described(look(source)) and "FSR 4" not in described(look(source)), name
+            after = source.stat()
+            assert source.read_bytes() == data and (before.st_size, before.st_mtime_ns, before.st_mode) == (after.st_size, after.st_mtime_ns, after.st_mode), name
+        source.chmod(0o644)
+
+        # other code with the same functions is another version of it
+        source.write_bytes(wrap(module(code=b"other code"), old))
+        stage(source, folder / "other version", tool)
+        assert (folder / "other version/psml/libScePsmlMfsr2b.prx").read_bytes() == wrap(module(versions=(0x08050001, 0x02000009), code=b"other code"))
+
+        # a wrapping that cannot be read here is the console's to judge: it goes in as it is
+        source.write_bytes(wrap(dump, flags=0x2806))
+        assert "as it is" in described(look(source))
+        stage(source, folder / "closed", folder / "no tool")
+        assert (folder / "closed/psml/libScePsmlMfsr2b.prx").read_bytes() == source.read_bytes()
+
+        # what is not this module, or has its functions elsewhere, is not used, and the reason is said
+        moved = dict(CALLED, qK6Ll0jePDs=0x1d0)
+        less = {n: a for n, a in CALLED.items() if a != 0x140}
+        for data, why in ((b"", "not a PS5 module"), (b"<html>", "not a PS5 module"), (dump[:0x480], "not whole"), (b"\x7fELF another file", "not whole"),
+                          (module(less), "1 of QSSR's 8 functions"), (wrap(module({"other": 0xd0})), "8 of QSSR's 8 functions"),
+                          (module(moved), "other places"), (wrap(module(moved), old), "other places")):
+            source.write_bytes(data)
+            found = look(source)
+            assert why in found["problem"] and why in described(found) and "FSR 4" in described(found), (why, found["problem"])
+            refused(lambda: stage(source, folder / "fresh", tool), "QSSR", why)
+            assert not (folder / "fresh").exists(), why
+        refused(lambda: look(folder / "absent.prx"), "QSSR", "absent.prx")
+        refused(lambda: look(folder), "QSSR")
 
         # a wrapping that does not give the module back, or no tool: not staged, and what was there stays
+        source.write_bytes(dump)
         (folder / "spoil").touch()
         refused(lambda: stage(source, app, tool), "QSSR")
         (folder / "spoil").unlink()
         refused(lambda: stage(source, folder / "fresh", folder / "no tool"), "QSSR", "no tool")
-        assert placed.read_bytes() == wrapped and [p.name for p in placed.parent.iterdir()] == [placed.name]
-        # version numbers this was not tested with are not written over
-        for f in (verify, stage):
-            f.__globals__.update(PRX_BYTES=len(loaders), PRX_SHA256=hashlib.sha256(loaders).hexdigest())
-        other = folder / "other.prx"
-        other.write_bytes(loaders)
-        refused(lambda: stage(other, app, tool), "QSSR", "version")
-        for f in (verify, stage):
-            f.__globals__.update(pins)
-
-        # another file is never staged, and what was there stays
-        for name, wrong in (("one byte", data[:-1] + b"!"), ("shorter", data[:-1]), ("longer", data + b"\0"), ("empty", b"")):
-            other = folder / "other.prx"
-            other.write_bytes(wrong)
-            refused(lambda: verify(other), "QSSR")
-            refused(lambda: stage(other, app, tool), "QSSR")
-            refused(lambda: stage(other, folder / "fresh", tool), "QSSR")
-            assert placed.read_bytes() == wrapped and not (folder / "fresh/psml").exists(), name
-        refused(lambda: verify(folder / "absent.prx"), "QSSR", "absent.prx")
-        refused(lambda: verify(folder), "QSSR")
+        assert placed.read_bytes() == wanted and [p.name for p in placed.parent.iterdir()] == [placed.name]
 
     # ps5/build.py: asked for by its setting only, checked before anything compiles, staged after a link that worked
     text = (ROOT / "ps5/build.py").read_text()
     body = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "main")
     code = ast.get_source_segment(text, body)
     assert code.count('os.environ.get("PS5_QSSR_PRX")') == 1
-    assert code.index('qssr_assets["verify_prx"](qssr_prx)') < code.index("jobs_for(")
+    assert code.index('qssr_assets["read_prx"](qssr_prx)') < code.index("jobs_for(")
     assert 'env["PS5_LINK_EXTRA"] = (env.get("PS5_LINK_EXTRA", "") + " " + qssr_link_flags()).strip()' in code[code.index('os.environ.get("PS5_ORDER")'):]   # (that one sets the options anew)
     staged = code.index('qssr_assets["stage_prx"](qssr_prx')
     assert staged > code.index("linked = subprocess.run(") and "if not linked and qssr_prx:" in code[:staged]
     mac()
     bridge(assets, a_bridge=os.environ.get("PS5_QSSR_BRIDGE") or str(ROOT / "third_party/qssr"))
-    print("PASS: the QSSR module is staged only when asked for, from the exact shipped file, as the console's loader takes it" + (" (checked with the shipped file)" if shipped else ""))
+    print("PASS: any copy of the QSSR module gives the title the same file; another module is left out, with the reason" + (f" ({len(real)} real files read)" if real else ""))
 
 
 if __name__ == "__main__":

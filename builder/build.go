@@ -351,8 +351,12 @@ func (b *build) steps() error {
 
 	b.ui.begin("6 of 6: the finished title is checked and put in its place")
 	folder := filepath.Join(made, titleID)
-	if err := checkTitle(folder, b.qssr != ""); err != nil {
+	qssr := exists(filepath.Join(folder, "psml", qssrName))
+	if err := checkTitle(folder, qssr); err != nil {
 		return err
+	}
+	if b.qssr != "" && !qssr {
+		b.ui.say("  The title is made without QSSR: %s is not a module it can use. The log says why, after \"QSSR module:\".\n  FSR 4 scales the picture up instead.", b.qssr)
 	}
 	kept, err := publish(folder, b.out)
 	if err != nil {
@@ -363,7 +367,7 @@ func (b *build) steps() error {
 		b.ui.say("  The folder that was there held other files too. It is kept as %s", kept)
 	}
 	place := filepath.Join(b.out, titleID)
-	text := guideText(place, b.qssr != "")
+	text := guideText(place, qssr)
 	if err := os.WriteFile(filepath.Join(b.out, "HOW TO INSTALL.txt"), []byte(strings.ReplaceAll(text, "\n", newline)), 0o644); err != nil {
 		b.ui.detail("the guide was not written: %v", err)
 	}

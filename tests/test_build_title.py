@@ -5,6 +5,7 @@ import importlib.util
 import ntpath
 import os
 import re
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -193,19 +194,13 @@ fi
                 self.assertFalse((self.root / "work/game-observed").exists())
 
     def qssr_module(self):
-        """A stand-in for the shipped module, with its size and hash as this checkout's pins; the worker stages it as ps5/build.py does"""
-        data = b"\x7fELF the module"
-        assets = self.root / "ps5/qssr_assets.py"
-        text, sizes = re.subn(r"(?m)^PRX_BYTES = .*$", f"PRX_BYTES = {len(data)}", assets.read_text(encoding="utf-8"))
-        text, hashes = re.subn(r"(?m)^PRX_SHA256 = .*$", f'PRX_SHA256 = "{hashlib.sha256(data).hexdigest()}"', text)
-        self.assertEqual((sizes, hashes), (1, 1))
-        assets.write_text(text, encoding="utf-8")
+        """A stand-in for the console's module; the worker stages it as ps5/build.py does"""
         worker = self.root / "ps5/build_linux.sh"
         worker.write_text(worker.read_text(encoding="utf-8") + r'''
 if [ -n "${PS5_QSSR_PRX:-}" ] && [ ! -f work/forget-qssr ]; then mkdir "$app/psml"; cp "$PS5_QSSR_PRX" "$app/psml/libScePsmlMfsr2b.prx"; fi
 ''', encoding="utf-8")
         module = self.root.parent / "shipped module.prx"
-        module.write_bytes(data)
+        module.write_bytes(runpy.run_path(str(ROOT / "tests/test_ps5_qssr_package.py"))["module"]() + bytes(12))   # (with a packager's padding)
         return module
 
     def test_the_qssr_module_is_in_the_title_only_when_asked_for(self):
@@ -226,20 +221,27 @@ if [ -n "${PS5_QSSR_PRX:-}" ] && [ ! -f work/forget-qssr ]; then mkdir "$app/psm
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("psml/libScePsmlMfsr2b.prx", result.stderr)
 
-    def test_a_missing_or_changed_qssr_module_stops_the_build_before_lifting(self):
+    def test_a_missing_qssr_module_stops_the_build_before_lifting(self):
+        self.provision()
+        self.game.touch()
+        self.env["PS5_QSSR_PRX"] = str(self.root / "absent.prx")
+        for args in ((self.game,), ("--check",)):
+            with self.subTest(args=args):
+                result = self.run_build(*args, "--deps", self.deps)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("QSSR", result.stderr)
+                self.assertFalse((self.root / "work/game-observed").exists())
+
+    def test_another_file_than_the_qssr_module_is_left_out_and_said(self):
         self.provision()
         self.game.touch()
         module = self.qssr_module()
-        for path in (self.root / "absent.prx", module):
-            for args in ((self.game,), ("--check",)):
-                with self.subTest(path=path, args=args):
-                    if path.exists():
-                        path.write_bytes(b"\x7fELF another file")
-                    self.env["PS5_QSSR_PRX"] = str(path)
-                    result = self.run_build(*args, "--deps", self.deps)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("QSSR", result.stderr)
-                    self.assertFalse((self.root / "work/game-observed").exists())
+        module.write_bytes(b"\x7fELF another file")
+        self.env["PS5_QSSR_PRX"] = str(module)
+        result = self.run_build("--jobs", "2", "--deps", self.deps)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, "QSSR module: .*not used: .*FSR 4")
+        self.assertFalse((self.root / "dist/project-hyrule/PPSA93339/psml").exists())
 
     def test_ambiguous_nup_requires_explicit_path(self):
         self.provision()

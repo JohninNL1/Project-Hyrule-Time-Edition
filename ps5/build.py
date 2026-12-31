@@ -451,9 +451,12 @@ def main():
     if qssr_prx:
         qssr_assets = runpy.run_path(os.path.join(ROOT, "ps5", "qssr_assets.py"))
         try:
-            qssr_assets["verify_prx"](qssr_prx)
+            qssr_module = qssr_assets["read_prx"](qssr_prx)
         except (OSError, ValueError) as error:
             sys.exit(str(error))
+        print("ps5: the QSSR module: " + qssr_assets["described"](qssr_module), flush=True)
+        if qssr_module["problem"]:   # (a title without the module: FSR 4 draws)
+            qssr_prx = None
     pack_assets = None
     if HAS_LOSSLESS and not a.compile_only:
         pack_path = os.environ.get("PS5_LOSSLESS_PACK")
