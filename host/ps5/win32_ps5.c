@@ -837,7 +837,7 @@ void *hos_ps5_dlopen(const char *path, int mode) {
     if (!path) return MOD_SELF;
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
-    if (!strncasecmp(base, "hookshot_vk.", 12) || !strncasecmp(base, "hyrule_vk.", 12)) return MOD_VK;   /* (Project Hyrule's name) */
+    if (!strncasecmp(base, "hookshot_vk.", 12) || !strncasecmp(base, "hyrule_vk.", 10)) return MOD_VK;   /* (Project Hyrule's name) */
     if (!strncasecmp(base, "libvulkan.so", 12) || !strcasecmp(base, "vulkan-1.dll")) return MOD_VULKAN;
     return NULL;   /* (SDL, X11, Wayland ...: not on the console; host/ps5/hos_sdl_ps5.c stands in for SDL) */
 }

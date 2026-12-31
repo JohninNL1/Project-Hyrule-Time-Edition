@@ -21,7 +21,7 @@ checks += [(name,[]) for name in ['test_ps5_fast_mem.py','test_ps5_driver_wraps.
 checks += [('test_fsr3fi_images.py',['--headers',headers])]
 checks += [('test_check_nup.py',[]),('test_nvn_report_value.py',[]),('test_fsr4_room.py',[])]
 checks += [('test_pass_kernels.py',[]),('test_perf_combo.py',[]),('test_pgo_carry.py',[])]
-checks += [('test_picture_modes.py',[]),('test_ps5_light_shadows.py',[]),('test_draw_census.py',[]),('test_co_bytes.py',[]),('test_draw_runs.py',[]),('test_motion_notes.py',[]),('test_fg_motion_shader.py',[]),('test_play_ahead.py',[]),('test_world_cover.py',[]),('test_ps5_qssr_package.py',[]),('test_ps5_qssr_engine.py',[]),('test_ps5_qssr_stream.py',[])]
+checks += [('test_text_lengths.py',[]),('test_picture_modes.py',[]),('test_ps5_light_shadows.py',[]),('test_draw_census.py',[]),('test_co_bytes.py',[]),('test_draw_runs.py',[]),('test_motion_notes.py',[]),('test_fg_motion_shader.py',[]),('test_play_ahead.py',[]),('test_world_cover.py',[]),('test_ps5_qssr_package.py',[]),('test_ps5_qssr_engine.py',[]),('test_ps5_qssr_stream.py',[])]
 checks += [(name,[]) for name in ['test_ps5_surround.py','test_ps5_haptics.py','test_ps5_pad_feel.py','test_ps5_pad_speaker.py','test_ps5_microphone.py']]
 def check(item):
  name,args=item
