@@ -7,13 +7,15 @@ The title is built with one profile, `PS5` ([PS5.txt](../PREMADE-PROFILES/PS5.tx
 | Picture mode | The game draws the 3D at | Output | Frame rate | Tried on a console |
 | --- | --- | --- | --- | --- |
 | 1080p 60 fps upscaled | 1600×900, AMD FSR 4 to 1920×1080 | 1920×1080 | aiming at 60 | Yes: 60. Drawn at the full 1920×1080 it was 40 to 60 |
-| 1440p 30 fps native | 2560×1440; down to 1707×960 while the GPU cannot keep up | 2560×1440, enlarged by FSR1 on a 4K display | an even 30 | Not yet |
+| 1440p 30 fps native | 2560×1440; down to 1707×960 while the GPU cannot keep up | 2560×1440 | an even 30 | Not yet |
 | 1440p 60 fps framegen | 1707×960, AMD FSR 4 to 2560×1440 | the same | the game at 30, a frame made between each two | Not yet |
 | 4K 30 fps upscaled (the default without QSSR) | 1920×1080, AMD FSR 4 to 3840×2160 | 3840×2160 | an even 30 | Yes: a steady 30 in Hyrule Field |
 | 4K 60 fps upscaled (only with QSSR) | 1920×1080, QSSR to 3840×2160 | 3840×2160 | aiming at 60 | Yes: 58 in a quiet place, 49 to 56 in busier ones |
 | 4K 60 fps framegen (only with QSSR, and then the default) | 1920×1080, QSSR to 3840×2160 | 3840×2160 | the game at 40, and frames made between up to 60 | Not yet |
 
 The sizes in the second column are where each mode starts. The menu's **Render resolution** row changes them, for each mode on its own and at once ([the graphics rows](menu-settings.md#what-the-ps5-menu-shows)).
+
+A picture smaller than the display is enlarged to it with a plain Catmull-Rom filter. No Picture mode uses FSR1: its output coarsens dark colours. Only the fixed test profiles below still have it.
 
 The game reads its picture size once, at the start. So a new mode applies when the game is started again, and the menu offers to close it. The host reads the saved mode before the renderer starts and sets that mode's switches ([the table](../host/ps5_picture_mode.h), [the start](../host/ps5/picture_mode.c)); a line for one of those switches in `hyrule_env.txt` is not used. All modes share one prepared shader package.
 

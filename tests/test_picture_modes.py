@@ -100,9 +100,12 @@ def main():
         switches=[{k:v for k,v in m.items() if k not in info} for m in modes]
         assert base['HOS_PICTURE_MODE']==base['HOS_DYNRES']==base['HOS_RES_SCALE']=='menu' and base['HOS_OPTIONS_PROFILE']=='ps5'
         assert not set(base)&set().union(*switches),'the file sets nothing the mode decides'
+        # a picture smaller than the display is fitted by Catmull-Rom, never by FSR1 (the user, 2026-12-31): its output is linear light in 8 bits, which
+        # leaves 14 of the 64 darkest levels. For the run, over what an earlier version saved (upscaling=3)
+        assert all(s['RX_VK_UPSCALE']=='1' for s in switches),'no Picture mode uses FSR1'
         # the three modes there was a profile for: the same switches and shares as that profile, which a console has run
         for i,name in ((0,'1080P-FSR4-60'),(3,'4K-FSR4-30'),(2,'1440P-FSR4-FG60')):
-            old=settings(profiles/f'{name}.txt'); now={**base,**switches[i]}
+            old=settings(profiles/f'{name}.txt'); now={**base,**switches[i]}; now.pop('RX_VK_UPSCALE')
             old.setdefault('RX_VK_VRAM_MB',vram)   # (what the console's defaults give a profile that does not name it)
             assert {k:v for k,v in now.items() if k not in ('HOS_PICTURE_MODE','HOS_OPTIONS_PROFILE')}=={k:v for k,v in old.items() if k!='HOS_OPTIONS_PROFILE'},name
             assert modes[i]['share']==settings(profiles/f'{name}.ini')['resolution'],name
@@ -127,7 +130,7 @@ def main():
         assert len(identities)==1,'all modes must select the same prepared shader package'
     # the settings of a first start
     assert opts['picture_mode']=='5' and 'upscaled_by' not in opts and opts['layout_preset']=='2' and opts['pad_a']=='0' and opts['pad_b']=='1' and opts['button_prompts']=='4'
-    assert opts['vsync']=='1' and opts['upscaling']=='3' and opts['hdr']=='0' and opts['frame_pacing']=='1' and opts['game_speed']=='1'
+    assert opts['vsync']=='1' and opts['upscaling']=='1' and opts['hdr']=='0' and opts['frame_pacing']=='1' and opts['game_speed']=='1'
     # the menu: every row named is one of its rows, and nothing of a PC, nor what the mode decides, is
     menu=(ROOT/'gpu/vk/vk_menu.cpp').read_text(); table=menu[menu.index('\nRow rows[] = {'):]; table=table[:table.index('\n};')]
     rows=re.findall(r'\{TAB_\w+, "([^"]+)"',table); shown=re.findall(r'^\s*\{"([^"]+)"|\}, \{"([^"]+)"',(ROOT/'gpu/vk/ps5_menu_rows.h').read_text(),re.M)

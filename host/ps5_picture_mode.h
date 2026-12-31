@@ -43,6 +43,7 @@ static inline void hos_picture_mode_switches(int mode, void (*set)(const char *n
     if (m->held) set("HOS_FPS_MAX", m->held == 40 ? "40" : "30");
     set("RX_VK_FRAMEGEN", m->made ? "1" : "0");
     set("RX_VK_VRAM_MB", m->vram_mb);
+    set("RX_VK_UPSCALE", "1");   /* (to a display larger than the picture: Catmull-Rom. Not FSR1, whose 8-bit linear output coarsens dark colours) */
     if (m->native) {
         set("RX_VK_DRS", "1");
         set("RX_VK_DRS_MIN", "66");   /* (never under two thirds of the picture's width) */
