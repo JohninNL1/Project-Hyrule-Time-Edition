@@ -66,7 +66,7 @@
 #include "drs.h"            // (RX_VK_DRS: a dynamic resolution)
 #include "pass_rules.h"     // (RX_VK_PART_ADAPTIVE: how long a submission's parts are)
 #include "submit_queue.h"   // (RX_VK_SUBMIT_THREAD: the queue's submits on a thread of their own)
-#include "world_cover.h"   // (hyrule: the logo while a new world's shaders load)
+#include "world_cover.h"   // (hyrule: the spinner while a new world's shaders load)
 #include "hold_gpu.h"   // (hyrule: sync_watch's rule for queues stopped past hold_ms)
 #include "frame_overlap.h"   // (hyrule: when the game's frame wait is answered, and where the presents are made)
 #include "shader_recompiler/backend/spirv/mma_layout.h"
@@ -6449,7 +6449,7 @@ std::shared_ptr<std::vector<uint8_t>> shot_pixels(uint64_t at_value, int64_t at_
     const uint8_t* const sm = (const uint8_t*)shot_maps[at_present & 1];
     return std::make_shared<std::vector<uint8_t>>(sm, sm + (size_t)kShotW * kShotH * 4);
 }
-/// (hyrule) Each present, on the replay's thread: is the logo over the picture (world_cover.h)? RX_VK_WORLD_COVER=0: never
+/// (hyrule) Each present, on the replay's thread: is the spinner over the picture (world_cover.h)? RX_VK_WORLD_COVER=0: never
 std::atomic<bool> world_covered{false}, world_holds{false};
 void world_cover_present() {
 #ifdef __PROSPERO__
@@ -6476,7 +6476,7 @@ void world_cover_present() {
     if (on && cover.world && !hud_at && hos_oot_hud_up()) hud_at = std::max<int64_t>(now - cover.world_from, 1);
     if (on || was) longest = std::max(longest, now - last);
     if (was && !on)
-        logf("vk: world cover: the logo for %.1f s, %.1f of them over a world, %lld new pipelines behind it, %lld of them over the world, the last "
+        logf("vk: world cover: the spinner for %.1f s, %.1f of them over a world, %lld new pipelines behind it, %lld of them over the world, the last "
              "%.1f s into it; the game's HUD there from %.1f s on (-1: never, a cutscene); its longest frame %.0f ms (RX_VK_WORLD_COVER=<seconds>, 0: off)",
              (now - cover.since) / 1e9, cover.world_from >= cover.since ? (now - cover.world_from) / 1e9 : 0.0, (long long)(pipes - began_pipes),
              cover.world_from >= cover.since ? (long long)(pipes - world_pipes) : 0LL, last_new / 1e9, hud_at ? hud_at / 1e9 : -1.0, longest / 1e6);

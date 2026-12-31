@@ -42,7 +42,7 @@
 #include "oot_cheat_items.h"
 #include "vk_progress.h"   // (StartupView, version_text: the start-up screen)
 #include "vk_ui.h"
-#include "startup_loading_draw.h"
+#include "../start_screen.h"   // (the start-up screen, and the spinner over the loading screens in the game)
 #include "../../host/pad_chord.h"   // (the buttons that open the menu)
 #include "../../host/ps5_picture_mode.h"   // (the Picture mode row)
 #include "ps5_menu_rows.h"
@@ -6471,7 +6471,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h, bo
             float aw = 0, ah = 0;
             ImTextureData* artwork = ui::loading_artwork(&aw, &ah);
             const std::string error = loading_ui::state.message();
-            loading_ui::draw(ImGui::GetBackgroundDrawList(), (float)w, (float)h,
+            loading_ui::draw_start(ImGui::GetBackgroundDrawList(), (float)w, (float)h,
                 std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
                 artwork ? artwork->GetTexRef() : ImTextureRef(), aw, ah, error.c_str());
         }
@@ -6483,7 +6483,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h, bo
     (void)valid_guest;
 #endif
     const bool start = startup_on.load(std::memory_order_acquire);
-    const bool cover = world_cover_on();   // (a new world's shaders load behind the logo)
+    const bool cover = world_cover_on();   // (a new world's shaders load behind the spinner)
     const bool fps = opts.show_fps && !start && !cover;   // (no game frames yet: not "0 FPS" over the start-up screen)
     const bool open = open_now.load(std::memory_order_relaxed);
     if (!start && !fps && !open && !cover) {   // (nothing shows: no ImGui frame, no render pass)
@@ -6510,13 +6510,9 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h, bo
     prebake(c);   // (the menu's glyphs at this size, before it opens: no hitch then)
     if (start) draw_startup(c);   // (under the menu)
 #ifdef __PROSPERO__
-    if (cover) {
-        float aw = 0, ah = 0;
-        ImTextureData* artwork = ui::loading_artwork(&aw, &ah);
-        loading_ui::draw(ImGui::GetBackgroundDrawList(), (float)w, (float)h,
-            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
-            artwork ? artwork->GetTexRef() : ImTextureRef(), aw, ah);
-    }
+    if (cover)
+        loading_ui::draw_spinner(ImGui::GetBackgroundDrawList(), (float)w, (float)h,
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
 #endif
     if (open) draw_menu(c);
     if (fps) draw_fps(c, open);

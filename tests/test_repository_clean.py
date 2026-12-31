@@ -75,12 +75,12 @@ def main():
     assert (art / "pic0.dds").read_bytes() != (art / "pic1.dds").read_bytes()
     icon = (art / "icon0.png").read_bytes()
     assert icon[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">IIBB", icon[16:26]) == (512, 512, 8, 6)
-    # (the start screen and the loading screens: a build needs no picture of its owner's)
+    # (the start-up screen's logo: a build needs no picture of its owner's)
     loading = runpy.run_path(str(ROOT / "ps5/loading_assets.py"))
     assert loading["DEFAULT_SOURCE"] == ROOT / "assets/logo.png"
     logo = loading["artwork_bytes"](loading["DEFAULT_SOURCE"])
     width, height = struct.unpack("<II", logo[8:16])
-    assert logo[:8] == b"LDRGBA01" and width == height >= 1024
+    assert logo[:8] == b"LDRGBA01" and (width, height) == (1536, 1024)
     print(f"PASS: {len(names)} source files without game files, console modules, original art or private details; the title is {NAME} with its own pictures")
 
 

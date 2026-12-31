@@ -19,13 +19,13 @@ def main():
         imgui=ROOT/'third_party/imgui'
         if not args.executable:
             subprocess.run(['c++','-std=c++17','-O1','-I'+str(ROOT/'gpu/vk'),'-I'+str(imgui),'-I'+str(ROOT/'deps/cpm/vulkanheaders/v1.4.345/include'),str(ROOT/'tests/startup_loading_vulkan_test.cpp'),*[str(imgui/n) for n in ['imgui.cpp','imgui_draw.cpp','imgui_widgets.cpp','imgui_tables.cpp','backends/imgui_impl_vulkan.cpp']],'-Wl,-l:libvulkan.so.1','-o',str(exe)],check=True)
-        def render(w,h,seconds=0,error=False):
+        def render(w,h,seconds=0,error=False,start=False,spinner=False):
             target=tmp/'pixels.rgba'
-            subprocess.run([str(exe),str(w),str(h),str(seconds),str(asset),str(target),'error' if error else 'normal'],env=env,check=True)
+            subprocess.run([str(exe),str(w),str(h),str(seconds),str(asset),str(target),'spinner' if spinner else ('start' if start else '')+('-error' if start and error else 'error' if error else '' if start else 'normal')],env=env,check=True)
             pixels=target.read_bytes();assert len(pixels)==w*h*4
             if args.output:
                 args.output.mkdir(parents=True,exist_ok=True)
-                write_png(args.output/f'loading-{w}x{h}-{seconds:.4f}{"-error" if error else ""}.png',w,h,pixels)
+                write_png(args.output/f'loading-{w}x{h}-{seconds:.4f}{"-spinner" if spinner else "-start" if start else ""}{"-error" if error else ""}.png',w,h,pixels)
             return pixels
         for w,h in [(1280,720),(1920,1080),(3840,2160)]:
             pixels=render(w,h)
@@ -41,6 +41,19 @@ def main():
             if not args.artwork:
                 assert pixel(w*.5,top+arth*.5)==b'\xff\xff\xff'
                 assert pixel((w-artw)*.5-2,top+arth*.5)==b'\0\0\0'
+            # The start-up screen: the wide logo 37.5 % of the width, nothing else of the loading screen's picture, the same spinner.
+            pixels=render(w,h,start=True);artw=w*.375;arth=artw*ah/aw;top=(h-arth-gap-diameter)*.5;cy=top+arth+gap+diameter*.5
+            assert pixel(0,0)==pixel(w-1,h-1)==pixel(cx,cy)==b'\0\0\0'
+            white=sum(all(c>180 for c in pixel(x,y)) for y in range(int(cy-diameter/2)-1,int(cy+diameter/2)+2) for x in range(int(cx-diameter/2)-1,int(cx+diameter/2)+2))
+            assert white>8, f'{w}x{h}: no white spinner arc on the start-up screen'
+            if not args.artwork:
+                assert pixel((w-artw)*.5+2,top+arth*.5)==pixel((w+artw)*.5-3,top+arth*.5)==pixel(w*.5,top+arth-2)==b'\xff\xff\xff'
+                assert pixel((w-artw)*.5-2,top+arth*.5)==pixel(w*.5,top-2)==pixel(w*.5,top+arth+2)==b'\0\0\0'
+            assert render(w,h,0,True,True)!=pixels,'the start-up screen must show the error'
+            # Over the game's own loading screens: black, and the spinner in the middle.
+            pixels=render(w,h,spinner=True);cy=h*.5+gap*.5
+            lit=[i//4 for i in range(0,len(pixels),4) if pixels[i:i+3]!=b'\0\0\0']
+            assert len(lit)>20 and all(abs(i%w-cx)<=diameter/2+2 and abs(i//w-cy)<=diameter/2+2 for i in lit), 'more than the spinner is over the scene'
         base=render(1920,1080);quarter=render(1920,1080,.2125);full=render(1920,1080,.85)
         assert base!=quarter, 'spinner does not rotate'
         assert base==full, 'spinner does not repeat after850ms'

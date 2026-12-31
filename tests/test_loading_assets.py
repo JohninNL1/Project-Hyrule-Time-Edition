@@ -21,6 +21,10 @@ def main():
         except ValueError:pass
         else:raise AssertionError('invalid owner artwork was accepted')
         assert output.read_bytes()==b'LDRGBA01'+struct.pack('<II',2,1)+rgba
+        # (the title's logo is for the start-up screen; over the loading screens in the game there is only a spinner)
+        menu=(ROOT/'gpu/vk/vk_menu.cpp').read_text(); start,cover=menu.split('if (loading_ui::state.visible()) {',1)[1].split('    if (cover)',1)
+        assert 'ui::loading_artwork(&aw, &ah)' in start and 'loading_ui::draw_start(' in start
+        cover=cover.split('#endif',1)[0]; assert 'loading_ui::draw_spinner(' in cover and 'artwork' not in cover
         fixture=d/'asset.cpp'; fixture.write_text(r'''
 #include "startup_loading_asset.h"
 #include <cassert>

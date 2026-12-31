@@ -1,4 +1,4 @@
-"""The picture of the start and loading screens, assets/logo.png (another: PS5_LOADING_ARTWORK), as the console reads it."""
+"""The logo of the start-up screen, assets/logo.png (another: PS5_LOADING_ARTWORK), as the console reads it."""
 from pathlib import Path
 import runpy
 import struct

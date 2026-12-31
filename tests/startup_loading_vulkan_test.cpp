@@ -5,6 +5,7 @@
 #include "backends/imgui_impl_vulkan.h"
 #include "startup_loading_draw.h"
 #include "startup_loading_asset.h"
+#include "../gpu/start_screen.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -55,7 +56,9 @@ int main(int argc,char** argv) {
     auto* texture=IM_NEW(ImTextureData)();texture->Create(ImTextureFormat_RGBA32,int(artwork.width),int(artwork.height));std::memcpy(texture->GetPixels(),artwork.rgba.data(),artwork.rgba.size());texture->UseColors=true;ImGui::RegisterUserTexture(texture);
     ImGui_ImplVulkan_NewFrame();ImGui::NewFrame();
     const char* error=std::strcmp(argv[6],"error")==0 ? "Prepared cache is missing. Rebuild this package on your PC." : nullptr;
-    mkwvk::loading_ui::draw(ImGui::GetBackgroundDrawList(),float(w),float(h),seconds,texture->GetTexRef(),float(artwork.width),float(artwork.height),error);
+    if(std::strncmp(argv[6],"start",5)==0)mkwvk::loading_ui::draw_start(ImGui::GetBackgroundDrawList(),float(w),float(h),seconds,texture->GetTexRef(),float(artwork.width),float(artwork.height),std::strcmp(argv[6],"start-error")==0?"Prepared cache is missing. Rebuild this package on your PC.":nullptr);
+    else if(std::strcmp(argv[6],"spinner")==0)mkwvk::loading_ui::draw_spinner(ImGui::GetBackgroundDrawList(),float(w),float(h),seconds);
+    else mkwvk::loading_ui::draw(ImGui::GetBackgroundDrawList(),float(w),float(h),seconds,texture->GetTexRef(),float(artwork.width),float(artwork.height),error);
     ImGui::Render();
     // Texture upload uses the fixture's queue before recording the independent output command buffer.
     if(ImGui::GetDrawData()->Textures)for(ImTextureData* t:*ImGui::GetDrawData()->Textures)if(t->Status!=ImTextureStatus_OK)ImGui_ImplVulkan_UpdateTexture(t);
