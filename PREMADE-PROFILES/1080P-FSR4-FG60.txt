@@ -1,0 +1,43 @@
+# Project Hyrule — 1080p with AMD FSR 4 and frame generation: the game at a locked 30, the 3D at 1600x900 (83 %), FSR 4 to 1920x1080, and one
+# made frame between each two (AMD FSR 3.1's frame interpolation, from the scene's depth and motion, the HUD kept out): 60 shown.
+# Smoother to look at than 30; the controls answer as at 30, a little later. Both come from the prepared package: without
+# prepared/hyrule_kernels.pack FSR 3.1 upscales, and the renderer's own interpolation makes the frames.
+# Copy as hyrule_env.txt beside eboot.bin, with 1080P-FSR4-FG60.ini as hyrule_options.ini. Restart after changing profiles.
+HOS_KLOG=1
+HOS_HANDHELD=0
+HOS_OUTPUT_RES=1920x1080
+HOS_PS5_DISPLAY=1920x1080
+HOS_FPS_MAX=30
+HOS_PERF_30=1
+HOS_OPTIONS_PROFILE=1080p-fsr4-fg60
+# the 3D's share of the output is the menu's Render resolution, live (92, 83, 75, 67, 58, 50 %): a step down where a heavy place dips
+HOS_DYNRES=menu
+HOS_RES_SCALE=menu
+
+# ---- shader translation and driver: the prepared package is made for these values; keep them ----
+RX_VK_GPL=1
+RX_VK_GP_TABLE=1
+RX_VK_MESH_NOCULL=2c56dc1006942f74
+RX_VK_TASK_NOOCCL=2c56dc1006942f74
+RX_VK_NO_STATE_LIST=1
+
+# ---- the upscaler is the menu's row (FSR 4, FSR 3.1 or Off); the PC's upscalers off ----
+RX_VK_DLSS=0
+RX_VK_XESS=0
+
+# ---- frame generation on (the console's default is off); the menu's "Frame generation by" row, at FSR 3.1 FG, says who makes the frames ----
+RX_VK_FRAMEGEN=1
+
+# ---- tested performance values ----
+RX_VK_READBACK_LATE=newest,3980
+RX_VK_TEX_AHEAD=1
+RX_VK_TEX_AHEAD_MS=2
+RX_VK_TEX_AHEAD_MB=4
+RX_VK_TEX_AHEAD_RESERVE_MB=64
+HOS_SYNC_TABLE_COMPACT=1
+HOS_VIDEO_WORKER_OFF=0
+# FSR 4 and the generated frames need memory of their own: 256 MB less is kept for textures. Generated frames start only with
+# 896 MB free ("fsr3fi" in the log says so). If they do not start, try the second line: unused game memory then begins to go to
+# the drive at 2304 MB free, not 1792 (Longshot Oberon measured stutters of 19 to 32 ms on camera turns with it)
+RX_VK_VRAM_MB=1280
+#HOS_PS5_SWAP_WANT_MB=1536

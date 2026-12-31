@@ -1,0 +1,29 @@
+// AMD FSR1 math: see ffx_fsr1.h and LICENSE.txt. Linear-to-perceptual input glue.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define A_GPU 1
+#define A_GLSL 1
+#include "ffx_a.h"
+#define FSR_EASU_F 1
+// Specialized once per initialized context: the optimized path compiles out
+// the per-tap powers because the transfer blit encoded the input image once.
+layout(constant_id=0) const bool encoded_input=false;
+layout(set=0,binding=0) uniform sampler2D source_image;
+layout(set=0,binding=1,rgba8) writeonly uniform image2D target_image;
+layout(push_constant) uniform Constants { uvec4 con[4]; uvec2 output_size; float strength; uint padding; } pc;
+vec4 perceptual(vec4 x) {
+    x=clamp(x,0.0,1.0);
+    return mix(12.92*x,1.055*pow(x,vec4(1.0/2.4))-0.055,greaterThan(x,vec4(0.0031308)));
+}
+AF4 FsrEasuRF(AF2 p) { vec4 x=textureGather(source_image,p,0); return encoded_input?x:perceptual(x); }
+AF4 FsrEasuGF(AF2 p) { vec4 x=textureGather(source_image,p,1); return encoded_input?x:perceptual(x); }
+AF4 FsrEasuBF(AF2 p) { vec4 x=textureGather(source_image,p,2); return encoded_input?x:perceptual(x); }
+#include "ffx_fsr1.h"
+layout(local_size_x=8,local_size_y=8) in;
+void main() {
+    uvec2 p=gl_GlobalInvocationID.xy;
+    if(any(greaterThanEqual(p,pc.output_size))) return;
+    vec3 rgb;
+    FsrEasuF(rgb,p,pc.con[0],pc.con[1],pc.con[2],pc.con[3]);
+    imageStore(target_image,ivec2(p),vec4(clamp(rgb,0.0,1.0),1.0));
+}

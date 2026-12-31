@@ -1,0 +1,32 @@
+# Vulkan renderer
+
+The host records NVN commands and submits them to the Vulkan renderer through [`rx_*`](../../host/rx_backend.c) and the versioned [`MkwVkHost` / `MkwVkRenderer` API](vk_api.h). PS5 resolves the renderer and RADV from the native executable. Windows loads `hyrule_vk.dll` and Linux loads `hyrule_vk.so`. A renderer startup failure leaves the host with drawing stubs. `RX_BACKEND` belongs to the retired WebGPU selector.
+
+## Replay and shader translation
+
+- [`vk_replay.cpp`](vk_replay.cpp) decodes guest draw, mesh, dispatch, synchronization, clear, copy and presentation commands. Timeline values connect NVN fences to ordered Vulkan work. Some submissions record uploads separately ahead of the main command buffer.
+- [`vk_memory.cpp`](vk_memory.cpp) manages guest memory imported for GPU use, device-local mirrors, dirty pages, submit-time capture and writeback. Host/GPU visibility depends on the binding and recorded work. Replay can refer to captured copies of changed pages while later CPU writes proceed.
+- [`vk_draw.cpp`](vk_draw.cpp) resolves descriptors and pipelines. [`vk_shader.cpp`](vk_shader.cpp), [Eden's recompiler](eden/) and [sirit](sirit/) produce SPIR-V from guest programs in the desktop runtime and PC preparation tools. The PS5 build excludes guest translation and loads the validated prepared programs. Pipeline compilation and cache reuse depend on device features and shader translation options. `RX_VK_PIPE_SKIP=0` makes draws wait for pending pipelines.
+- The PS5 global-load table tracks physical and virtual pools. Binding proof selects a table variant or a search twin. Descriptor writer effects publish after pipeline admission. Store and atomic instructions keep their descriptor-based paths. See [GPU address translation](../../docs/architecture.md#ps5-gpu-address-translation) for window ranges, modes and cache ABI.
+
+The original mkw-recomp renderer moved from WebGPU to Vulkan to use native task and mesh shader stages where supported, import guest storage, and emit SPIR-V directly from Eden's IR. It credits totk-pc-recomp for host imports, replay and transfer design and suyu for texture decoding. The earlier bring-up fixed format/view resolution, texture copies and winding before usable pictures. Current shader, upload and cache behavior is documented here and in the [project credits](../../docs/credits.md).
+
+## Textures and load-ahead
+
+[`vk_texture.cpp`](vk_texture.cpp) resolves images by storage and shape, creates views for sampling, attachments and storage, and tracks CPU- and GPU-written content. Compatible view formats can share an image. The upload path handles block-linear storage and can use GPU ASTC decode where supported. Device-local image allocations and texture retirement observe budgets and GPU lifetimes. See [memory limits](../../docs/memory-limits.md) for sizing.
+
+The Lossless profiles set `RX_VK_TEX_AHEAD=1`. The preloader uses earlier first-demand content observations and fresh NVN creation announcements to try uploads in light frames. Selection checks the live serial and pool lifetime, CPU access and backing, GPU writer history, and prior content. It uses existing device-local allocation blocks and available staging space. Reuse at demand checks content again. Unknown content, missing announcements, stale sources, pressure, or failed proof go through ordinary demand.
+
+The profile admits at most 4 MiB of announced upload bytes per frame and separately caps shared source inspection at 4 MiB. It leaves at least 64 MiB of texture budget and a process-memory cushion and opens speculative work within a 2 ms budget. First-demand learning is capped at 1 MiB per frame and a 0.25 ms admission window. Each limit is checked between eligible operations. A single copy, driver call or upload recording can exceed its time allowance. The renderer disables speculative work on heavy frames and during memory pressure. A worker reads and atomically publishes `cache/hyrule_textures_drawn.bin`. The file begins empty on a new cache, and later routes benefit only when the renderer sees eligible announcements again. [Admission and queue policy](texture_ahead.h).
+
+## Frame generation and output
+
+The documented PS5 candidate uses a Lossless-enabled build, a private validated shader pack, the renderer's **2×** generator setting, SDR, and the FSR1 output filter. It targets 30 real frames per second with one generated midpoint between consecutive game frames. The generator is color-only and resets history on cuts, size changes or pacing gaps. The ordinary presentation path continues if generation or scaling is unavailable. The legacy build default selects MihawkGen, so choose the backend explicitly when reproducing the current candidate. [Build guide](../../docs/building.md).
+
+[`vk_framegen.cpp`](vk_framegen.cpp) owns the captured color frames, generator selection, and display queue. It selects a generator based on build, device capabilities and options. When a generator declines a pair and the history is usable, eligible alternatives include the built-in optical-flow path. The [Lossless pack loader](lossless_pack.h) validates the private SPIR-V module inventory before use. Fixed pacing uses guest frame timing when enabled and respects the display queue and FIFO pacing rules. See [rendering differences](../../docs/upstream-differences.md) for feature coverage.
+
+The display path applies [FSR1](shaders/fsr1/README.md) to eligible cropped SDR images on the serialized presentation owner, after waiting for its slot. EASU scales the finished image, with optional RCAS sharpening and CRT processing before final display encoding. Both real and generated frames use that output path. Equal-size frames bypass FSR1. HDR, wide-side processing, downscaling or failed setup use the applicable existing output path. The selected display mode can reach 4K while guest frame size remains 1080p or 720p. Actual cadence, latency, picture quality and runtime memory remain part of the [console validation plan](../../docs/reviews/2026-12-03-runtime-performance-validation.md).
+
+## Renderer checks
+
+Use the [configuration guide](../../docs/configuration.md) for current switches and the [regression guide](../../docs/testing.md) for host and device checks. On desktop, `RX_VK_DUMP=<present>` requests a PNG at a specified present. On PS5, record the effective generator, filtering, display mode, translator stamp and table mode from the same run as any visual or timing evidence.

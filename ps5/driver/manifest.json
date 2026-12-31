@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "artifact": {
+    "path": "PS5_Vulkan/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a",
+    "size": 273684270,
+    "sha256": "621fbc738e6726737d1e6f72211a245f5434ddac74881e6ff1ca752ac6df0b1e"
+  },
+  "mesa": {
+    "repository": "https://github.com/mihawk-99/PS5_Mesa",
+    "revision": "25771336e69cad54f8d8a6dacdfa198fd00cf9a9",
+    "version": "26.2.0",
+    "api": "Vulkan 1.4.354"
+  },
+  "pipeline_cache": {
+    "vendor_id": 4098,
+    "device_id": 0,
+    "uuid": "4bf3fdf0a285f482f38fd4196a48e48f",
+    "profile": "shared-ps5-compatibility"
+  },
+  "sdk": {
+    "repository": "https://github.com/mihawk-99/PS5_PayloadSDK",
+    "revision": "88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989"
+  },
+  "toolchain": {
+    "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+    "target": "x86_64-sie-ps5",
+    "lld": "Ubuntu LLD 21.1.8",
+    "meson": "1.12.1",
+    "host_clc_origin": "Built from the driver's own source revision by PS5_Vulkan's tools/build-radv.sh; every serialized NIR helper array is still replaced by and verified against the console archive's members.",
+    "host_clc": {
+      "mesa_clc": "5620ffc65fa6217d066f1cde4652c051d8c384a44b82bc4fdf1ff651f0cc8205",
+      "vtn_bindgen2": "fa9e8fd1a37b304ceced5e5a363a6982be3ec47af8e9abedad250545543f4dc2"
+    },
+    "host_clc_source_revision": "25771336e69cad54f8d8a6dacdfa198fd00cf9a9",
+    "generated_helpers_origin": "Serialized NIR arrays exported byte-for-byte from pinned console archive; current CLC tools generate wrappers only."
+  },
+  "meson_options": [
+    "-Dvulkan-drivers=amd",
+    "-Dgallium-drivers=",
+    "-Dplatforms=",
+    "-Dradv-winsys=ps5",
+    "-Dllvm=disabled",
+    "-Damd-use-llvm=false",
+    "-Dvideo-codecs=",
+    "-Dbuildtype=debugoptimized",
+    "-Db_ndebug=true",
+    "-Dglx=disabled",
+    "-Degl=disabled",
+    "-Dgbm=disabled",
+    "-Dopengl=false",
+    "-Dgles1=disabled",
+    "-Dgles2=disabled",
+    "-Dvalgrind=disabled",
+    "-Dlibunwind=disabled",
+    "-Dzstd=disabled",
+    "-Dzlib=enabled",
+    "--force-fallback-for=zlib",
+    "-Dexpat=disabled",
+    "-Dxmlconfig=disabled",
+    "-Dshader-cache=enabled",
+    "-Dbuild-tests=false",
+    "-Dvulkan-layers=",
+    "-Dtools=",
+    "-Dmesa-clc=system"
+  ],
+  "radv_build_id": "25771336e69cad54f8d8a6dacdfa198fd00cf9a9",
+  "patch_set_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "patches": [],
+  "recipe": [],
+  "zlib": {
+    "version": "1.3.1",
+    "source_sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+    "wrap_patch_sha256": "e79b98eb24a75392009cec6f99ca5cdca9881ff20bfa174e8b8926d5c7a47095"
+  },
+  "runtime_profile": {
+    "depth_minus_w": true,
+    "RADV_DEBUG": "nongg",
+    "PC_GPU_execution": false,
+    "mesh_shader": false,
+    "mesh_fallback": true,
+    "task_mesh_fallback": false,
+    "storage_binding_alignment": 256,
+    "subgroup_size": 64,
+    "subgroup_min": 32,
+    "subgroup_max": 64,
+    "required_subgroup_32_stages": 48,
+    "shaderFloat16": true,
+    "robustBufferAccess": true,
+    "float_atomic_add": false,
+    "nonuniform_sampled_image": true,
+    "nonuniform_storage_image": true,
+    "nonuniform_uniform_texel_buffer": true,
+    "nonuniform_storage_texel_buffer": true
+  }
+}

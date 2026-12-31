@@ -1,0 +1,44 @@
+#version 450
+// (after Longshot Oberon's GPU_UNSWIZZLE_BC) Block-linear storage of a BC1-BC7 texture (blocks of 8 or 16 bytes), read where it is, into a
+// buffer of rows of blocks, which vkCmdCopyBufferToImage then takes: an image of a BC format cannot be written by a shader on every driver.
+// The tiling as in host_shaders/block_linear_unswizzle_2d.comp. The push constants: texture_tiles.h, BcStrip.
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(push_constant) uniform PC {
+    uint width;              // the level's, in blocks
+    uint rows;               // rows of blocks in this strip
+    uint first_row;
+    uint first_layer;
+    uint layers;             // layers in this strip
+    uint block_bytes_log2;   // 3 (BC1, BC4) or 4
+    uint layer_stride;
+    uint block_size;         // bytes of a row of GOB blocks
+    uint x_shift;            // 9 + tile_height
+    uint tile_height;        // log2 of the GOBs in a GOB block
+} pc;
+
+layout(binding = 0, std430) readonly buffer InBuf { uvec2 in64[]; };
+layout(binding = 1, std430) writeonly buffer OutBuf { uvec2 out64[]; };
+
+// (a byte's place in its GOB of 64 bytes by 8 rows, Switch 2: pairs of 16-byte columns, then four rows, then the other pair)
+uint in_gob(uint x, uint y) {
+    return (x & 15u) | ((y & 3u) << 4) | ((x & 16u) << 2) | ((y & 4u) << 5) | ((x & 32u) << 3);
+}
+
+void main() {
+    const uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= pc.width || id.y >= pc.rows || id.z >= pc.layers) return;
+    const uint x = id.x << pc.block_bytes_log2;
+    const uint y = pc.first_row + id.y;
+    const uint gob_y = y >> 3;
+    const uint at = (pc.first_layer + id.z) * pc.layer_stride + (gob_y >> pc.tile_height) * pc.block_size +
+                    ((x >> 6) << pc.x_shift) + ((gob_y & ((1u << pc.tile_height) - 1u)) << 9) + in_gob(x, y);
+    const uint from = at >> 3;
+    const uint to = (id.z * pc.rows + id.y) * pc.width + id.x;
+    if (pc.block_bytes_log2 == 3u) {
+        out64[to] = in64[from];
+    } else {
+        out64[to * 2u] = in64[from];
+        out64[to * 2u + 1u] = in64[from + 1u];
+    }
+}

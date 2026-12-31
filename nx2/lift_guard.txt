@@ -1,0 +1,145 @@
+# (nx2/lift_guard.py) what the edits of the game's code make of the supported build, from a lift without locals
+fpcr told	7
+host entry_sym__ZN2nn6crypto36GenerateCryptographicallyRandomBytesEPvm	2
+host entry_sym_memcmp	2
+host entry_sym_memcpy	2
+host entry_sym_memmove	2
+host entry_sym_memset	2
+host entry_sym_strcmp	2
+host entry_sym_strlen	2
+host hos_camera_scale	8
+host hos_co_count_left	1
+host hos_co_count_take	1
+host hos_co_depth_pick	1
+host hos_co_mode	8
+host hos_co_owed	5
+host hos_co_pay_at	5
+host hos_co_reset_at	1
+host hos_co_reset_done	1
+host hos_co_sums_read	2
+host hos_co_sums_zero	2
+host hos_disable_camera_centering	1
+host hos_dlss_jitter_clip	6
+host hos_dynres_runs	1
+host hos_fixed_resolution	3
+host hos_fixed_scale_bits	2
+host hos_frame_seconds_bits	2
+host hos_frame_whole	7
+host hos_handheld_fog	1
+host hos_handheld_foliage	2
+host hos_handheld_lod	1
+host hos_mouse_camera	1
+host hos_movie_frames	1
+host hos_oc_beat	2
+host hos_oc_last_kind	2
+host hos_oc_wait	8
+host hos_oot_barrier_on	12
+host hos_oot_barrier_wait	5
+host hos_oot_barrier_wake	7
+host hos_oot_cct_speed	4
+host hos_oot_cloth_seconds	1
+host hos_oot_damage	2
+host hos_oot_flight_pose	1
+host hos_oot_flight_rotation	1
+host hos_oot_fov	2
+host hos_oot_free_view	1
+host hos_oot_gpu_alloc	2
+host hos_oot_heap_refuse	7
+host hos_oot_heap_rest_end	1
+host hos_oot_heap_rest_own	1
+host hos_oot_heap_retry	7
+host hos_oot_heap_test_enabled	7
+host hos_oot_is_player	2
+host hos_oot_lift_player	1
+host hos_oot_menu_focus	1
+host hos_oot_menu_tick	1
+host hos_oot_ocb_pick	1
+host hos_oot_occ_checking	2
+host hos_oot_occ_raster	2
+host hos_oot_occ_raster_end	2
+host hos_oot_opening	3
+host hos_oot_proc_guard	12
+host hos_oot_shadow	2
+host hos_oot_solver_steps	2
+host hos_oot_sound_gate	1
+host hos_oot_sound_step	1
+host hos_oot_sound_stop_add	2
+host hos_oot_tex_compact_due	1
+host hos_oot_text_flags_room	2
+host hos_oot_text_opened	1
+host hos_oot_text_pane	1
+host hos_oot_trace_save	1
+host hos_oot_voice_option	1
+host hos_output_size	12
+host hos_prompts_glyph	1
+host hos_prompts_text_draw	1
+host hos_prompts_text_layout	1
+host hos_res_module	1
+host hos_rt_pool_size	5
+host hos_scene_rgba16f	1
+host hos_shadow_side	2
+host hos_sprint_link	1
+host hos_sprint_stance	1
+host hos_step_probe	1
+host hos_text_aloud	1
+host hos_text_scale	2
+host hos_ui_qx	2
+host hos_ui_qy	2
+host hos_wide_keep_mask	2
+host hos_wide_margin	2
+host hos_wide_out	6
+host hos_wide_ratio	12
+host hos_wide_scene	3
+host hos_wide_squeeze	3
+host hos_wide_ui_force	4
+host hos_wide_ui_parent	4
+host hos_wide_ui_placed	2
+host hos_wide_ui_size	2
+host hos_zstd_frames	1
+host hos_zstd_stream	1
+place camera speed	4
+place cloth time	1
+place co counts	1
+place co heads	5
+place co reset	1
+place disable camera centering	1
+place dynamic resolution branch	1
+place fixed path's scale	1
+place free camera	1
+place glyph hook	1
+place handheld parts	4
+place heap CPU sites	2
+place heap GPU sites	2
+place heap object sites	5
+place heap rest sites	2
+place job barrier waits	3
+place light stamp	1
+place menu focus hook	1
+place menu tick hook	1
+place mouse camera	1
+place movie's frame count	1
+place ocarina note wait	1
+place opening skip	3
+place output size	8
+place player flight	1
+place player flight rotation	1
+place player heart protection	1
+place preload choice	1
+place proc guards	12
+place save request trace	1
+place scene format	1
+place solver sites	2
+place sound jobs	1
+place speed hooks	4
+place sprint link	1
+place sprint stance	1
+place step sites	2
+place text draw hook	1
+place text layout hook	1
+place text lookup	1
+place text speed block	1
+place texture compaction	1
+place voice option check	1
+place whole sites	7
+place zstd frames hook	1
+place zstd stream hook	1

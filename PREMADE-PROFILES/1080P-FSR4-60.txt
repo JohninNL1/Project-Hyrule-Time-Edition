@@ -1,0 +1,55 @@
+# Project Hyrule — 1080p with AMD FSR 4: the 3D at 1600x900 (83 %), FSR 4 to 1920x1080 with the scene's own motion, aiming at 60 fps
+# (no cap below the display's 60). FSR 4 comes from the prepared package: without prepared/hyrule_kernels.pack FSR 3.1 draws in its place.
+# Copy as hyrule_env.txt beside eboot.bin, with 1080P-FSR4-60.ini as hyrule_options.ini. Restart after changing profiles.
+HOS_KLOG=1
+HOS_HANDHELD=0
+HOS_OUTPUT_RES=1920x1080
+HOS_PS5_DISPLAY=1920x1080
+HOS_PERF_30=0
+HOS_OPTIONS_PROFILE=1080p-fsr4-60
+# the 3D's share of the output is the menu's Render resolution, live (92, 83, 75, 67, 58, 50 %): a step down where a heavy place dips
+HOS_DYNRES=menu
+HOS_RES_SCALE=menu
+
+# ---- shader translation and driver: the prepared package is made for these values; keep them ----
+RX_VK_GPL=1
+RX_VK_GP_TABLE=1
+RX_VK_MESH_NOCULL=2c56dc1006942f74
+RX_VK_TASK_NOOCCL=2c56dc1006942f74
+RX_VK_NO_STATE_LIST=1
+
+# ---- the upscaler is the menu's row (FSR 4, FSR 3.1 or Off); the PC's upscalers off ----
+RX_VK_DLSS=0
+RX_VK_XESS=0
+
+# ---- frame generation off: the console's defaults ask for it where nothing says no ----
+RX_VK_FRAMEGEN=0
+
+# ---- tested performance values ----
+RX_VK_READBACK_LATE=newest,3980
+RX_VK_TEX_AHEAD=1
+RX_VK_TEX_AHEAD_MS=2
+RX_VK_TEX_AHEAD_MB=4
+RX_VK_TEX_AHEAD_RESERVE_MB=64
+HOS_SYNC_TABLE_COMPACT=1
+HOS_VIDEO_WORKER_OFF=0
+# when unused game memory goes to the drive. As it is (1024) that begins at 1792 MB free. Stutters on camera turns, with much
+# "read back" in the log's "cold store" lines: try 512 (begins at 1280). "memory short" or "memory guard: emergency" in the log:
+# try 1536 (begins at 2304; Longshot Oberon measured stutters of 19 to 32 ms with it)
+#HOS_PS5_SWAP_WANT_MB=512
+# how long the recorder thread watches for its next work before it sleeps (Longshot Oberon's best value on the PS5)
+RX_VK_RECORDER_SPIN_US=50
+
+# ---- fewer waits on the GPU, in this profile only. If the picture flickers or shows wrong patches, put a # in front of
+# these, one at a time and in this order ----
+RX_VK_DISPATCH_WAIT=0
+RX_VK_BARRIER_LEAN=1
+
+# ---- to try: the render scale steps down by itself while the GPU falls behind (a short hitch at each step) ----
+#RX_VK_DRS=1
+# ---- to try, both together: the game and the renderer work at the same time. It needs 190 to 430 MB more and pauses under 768 MB
+# free, so try it in 1080P-FSR1-60 first (docs/reviews/2026-12-29-oberon-and-upstream-port.md, "First run on a console") ----
+#RX_VK_TURBO=1
+#RX_VK_OVERLAP2=4
+# ---- to try: grass and leaves prepared by the GPU itself, less work for the CPU (leaves missing at the edge of the picture: take it out) ----
+#RX_VK_FB_PACK=1

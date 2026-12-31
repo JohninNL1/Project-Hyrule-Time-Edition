@@ -1,0 +1,30 @@
+# project-hyrule — the profile of the release: everything is chosen in the settings menu (L1 + R1 + a click of the touchpad).
+# Copied as hyrule_env.txt beside eboot.bin, with PS5.ini as hyrule_options.ini. HOS_FULL_MENU=1 shows every row of the menu.
+HOS_KLOG=1
+HOS_HANDHELD=0
+HOS_OPTIONS_PROFILE=ps5
+# the settings menu's Picture mode (1080p 60, 1440p 30, 1440p 60 with frame generation, 4K 30, 4K 60) sets the output, the rate, the
+# upscaling and frame generation at the start: host/ps5_picture_mode.h. A line here for one of those is not used
+HOS_PICTURE_MODE=menu
+HOS_DYNRES=menu
+HOS_RES_SCALE=menu
+
+# ---- shader translation and driver: the prepared package is made for these values; keep them ----
+RX_VK_GPL=1
+RX_VK_GP_TABLE=1
+RX_VK_MESH_NOCULL=2c56dc1006942f74
+RX_VK_TASK_NOOCCL=2c56dc1006942f74
+RX_VK_NO_STATE_LIST=1
+
+# ---- the upscalers of a PC off ----
+RX_VK_DLSS=0
+RX_VK_XESS=0
+
+# ---- tested performance values ----
+RX_VK_READBACK_LATE=newest,3980
+RX_VK_TEX_AHEAD=1
+RX_VK_TEX_AHEAD_MS=2
+RX_VK_TEX_AHEAD_MB=4
+RX_VK_TEX_AHEAD_RESERVE_MB=64
+HOS_SYNC_TABLE_COMPACT=1
+HOS_VIDEO_WORKER_OFF=0

@@ -1,0 +1,36 @@
+# Project Hyrule — 1080p: the 3D at 1280x720, FSR1 to 1920x1080, aiming at 60 fps (no cap below the display's 60;
+# busy places such as Hyrule Field, Castle Town and Kakariko can run below 60).
+# Copy as hyrule_env.txt beside eboot.bin, with 1080P-FSR1-60.ini as hyrule_options.ini. Restart after changing profiles.
+HOS_KLOG=1
+HOS_HANDHELD=0
+HOS_OUTPUT_RES=1280x720
+HOS_RES_SCALE=1.0
+HOS_PS5_DISPLAY=1920x1080
+HOS_PERF_30=0
+HOS_OPTIONS_PROFILE=1080p-fsr1-60
+
+# ---- shader translation and driver: the prepared package is made for these values; keep them ----
+RX_VK_GPL=1
+RX_VK_GP_TABLE=1
+RX_VK_MESH_NOCULL=2c56dc1006942f74
+RX_VK_TASK_NOOCCL=2c56dc1006942f74
+RX_VK_NO_STATE_LIST=1
+
+# ---- frame generation off; upscalers other than FSR1 off ----
+RX_VK_FRAMEGEN=0
+RX_VK_FSR_FG=0
+RX_VK_FSR=0
+RX_VK_DLSS=0
+RX_VK_FSR4=0
+RX_VK_XESS=0
+RX_VK_UP_SHARPEN=0
+
+# ---- tested performance values ----
+RX_VK_READBACK_LATE=newest,3980
+RX_VK_TEX_AHEAD=1
+RX_VK_TEX_AHEAD_MS=2
+RX_VK_TEX_AHEAD_MB=4
+RX_VK_TEX_AHEAD_RESERVE_MB=64
+HOS_SYNC_TABLE_COMPACT=1
+HOS_VIDEO_WORKER_OFF=0
+

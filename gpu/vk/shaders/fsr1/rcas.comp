@@ -1,0 +1,26 @@
+// AMD FSR1 math: see ffx_fsr1.h and LICENSE.txt. Perceptual-to-linear output glue.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define A_GPU 1
+#define A_GLSL 1
+#include "ffx_a.h"
+#define FSR_RCAS_F 1
+layout(set=0,binding=0) uniform sampler2D source_image;
+layout(set=0,binding=1,rgba8) writeonly uniform image2D target_image;
+layout(push_constant) uniform Constants { uvec4 con[4]; uvec2 output_size; float strength; uint padding; } pc;
+AF4 FsrRcasLoadF(ASU2 p) { return texelFetch(source_image,clamp(p,ivec2(0),ivec2(pc.output_size)-1),0); }
+void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b) {}
+#include "ffx_fsr1.h"
+vec3 linear_color(vec3 x) {
+    x=clamp(x,0.0,1.0);
+    return mix(x/12.92,pow((x+0.055)/1.055,vec3(2.4)),greaterThan(x,vec3(0.04045)));
+}
+layout(local_size_x=8,local_size_y=8) in;
+void main() {
+    uvec2 p=gl_GlobalInvocationID.xy;
+    if(any(greaterThanEqual(p,pc.output_size))) return;
+    vec3 rgb;
+    if(pc.strength==0.0) rgb=texelFetch(source_image,ivec2(p),0).rgb;
+    else FsrRcasF(rgb.r,rgb.g,rgb.b,p,uvec4(floatBitsToUint(pc.strength),0,0,0));
+    imageStore(target_image,ivec2(p),vec4(linear_color(rgb),1.0));
+}

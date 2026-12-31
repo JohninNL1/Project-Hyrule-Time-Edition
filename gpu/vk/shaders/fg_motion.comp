@@ -1,0 +1,200 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The made frame at any time t between the game's frame before (A, t = 0) and its new one (B, t = 1), from the scene's own depth and
+// motion (vk_framegen.cpp motion_frame), for a game held to 40 shown at 60: the made frames are at 2/3 and 1/3.
+// After VIVR's generator (vivr-qssr native/m3b3/mvfg_classic.comp, GPL-3.0-or-later), which goes back to Swordpdf's ps5-mvfg; the check of
+// the motion after Darkatek7's ps5-fsr-framegen. Left out: its headset's turn, the HUD boxes of another game, its fixed sizes. Changed: the
+// view distance is kept as 1 / metres in half floats (no near plane needed), and where the two frames disagree one of them is shown.
+//
+// B(p) = A(p + motion(p)): motion in render pixels toward the frame before, x right, y down, no jitter (the moving actors' own in it:
+// vk_temporal.cpp). The passes, one module each (-DPASS_...):
+//  KEEP     just after the upscaler read them: a frame's motion and nearness into its own image (the frame before's stay in the other), each
+//           texel the nearest of its neighbours' (an upscaled edge is wider than its depth), and the count of damaged samples
+//  NEAREST  B's texels at their place at t: the nearest of those that fall on a texel, as a key
+//  SPREAD   the motion of the ones that won
+//  DOWN, UP the texels nothing came to (what B's figures hide, and A shows): the background's motion around them
+//  MAKE     the frame at the shown size: A and B fetched along the motion, each only where it can see the point
+// (tests/test_fg_motion_shader.py runs all of them as C++ over a scene whose frame at t is known, and makes fg_motion_comp_spv.h: --write)
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#if defined(PASS_KEEP)
+layout(binding = 0) uniform sampler2D motion_in;
+layout(binding = 1) uniform sampler2D depth_in;                     // reversed: 1 at the near plane, 0 the sky
+layout(binding = 2, rgba16f) uniform writeonly image2D kept;        // motion, 1 / metres, 1: the nearest of five
+layout(binding = 3, r32ui) uniform uimage2D bad;                    // 1x1, 0 before the pass: the damaged samples
+// view: fsr3_math.h's device_to_view_depth: metres = view.y / (depth - view.x)
+layout(push_constant) uniform P { ivec2 size; vec2 view; } pc;
+
+// (as bits: a compiler may take a comparison with a NaN either way)
+const uint MOST = 0x457A0000u, ONE = 0x3F800000u;   // 4000 pixels, 1.0
+bool wrong_motion(vec2 m) { return (floatBitsToUint(m.x) & 0x7FFFFFFFu) > MOST || (floatBitsToUint(m.y) & 0x7FFFFFFFu) > MOST; }
+bool wrong_depth(float d) { return floatBitsToUint(d) > ONE && floatBitsToUint(d) != 0x80000000u; }
+
+vec4 at(ivec2 p, bool count) {
+    vec2 m = texelFetch(motion_in, p, 0).xy;
+    float d = texelFetch(depth_in, p, 0).x;
+    const bool m_bad = wrong_motion(m), d_bad = wrong_depth(d);
+    if (count && (m_bad || d_bad)) imageAtomicAdd(bad, ivec2(0, 0), 1u);
+    if (m_bad) m = vec2(0.0);
+    if (d_bad) d = 0.0;
+    return vec4(m, d > 0.0 ? (d - pc.view.x) / pc.view.y : 0.0, 1.0);
+}
+void main() {
+    const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    vec4 best = at(o, (o.x & 7) == 4 && (o.y & 7) == 4);             // (one sample of each 8x8)
+    for (int k = 0; k < 4; k++) {
+        const ivec2 q = clamp(o + (k < 2 ? ivec2(k * 2 - 1, 0) : ivec2(0, k * 2 - 5)), ivec2(0), pc.size - 1);
+        const vec4 v = at(q, false);
+        if (v.z > best.z * 1.015 + 0.0002) best = v;
+    }
+    imageStore(kept, o, best);
+}
+
+#elif defined(PASS_NEAREST) || defined(PASS_SPREAD)
+layout(binding = 0, rgba16f) uniform readonly image2D kept;
+layout(binding = 1, r32ui) uniform uimage2D key;                    // 0 before NEAREST: nothing came here
+#ifdef PASS_SPREAD
+layout(binding = 2, rgba16f) uniform writeonly image2D field;       // 0 before SPREAD
+#endif
+layout(push_constant) uniform P { ivec2 size; float t; } pc;
+void main() {
+    const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    const vec4 v = imageLoad(kept, o);
+    const uint k = floatBitsToUint(max(v.z, 0.0)) + 1u;             // (nearer is larger; the sky counts too)
+    const ivec2 f = ivec2(floor(vec2(o) + v.xy * (1.0 - pc.t)));
+    for (int j = 0; j < 4; j++) {
+        const ivec2 q = f + ivec2(j & 1, j >> 1);
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, pc.size))) continue;
+#ifdef PASS_NEAREST
+        imageAtomicMax(key, q, k);
+#else
+        if (imageLoad(key, q).x == k) imageStore(field, q, vec4(v.xy, v.z, 1.0));
+#endif
+    }
+}
+
+#elif defined(PASS_DOWN)
+// A texel of the next level: the mean of its children on the farthest surface there (not the figure's in front, which moves otherwise)
+layout(binding = 0, rgba16f) uniform readonly image2D fine;
+layout(binding = 1, rgba16f) uniform writeonly image2D coarse;
+layout(push_constant) uniform P { ivec2 from; ivec2 to; } pc;
+void main() {
+    const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.to))) return;
+    vec4 v[4];
+    float far = 1e30;
+    for (int j = 0; j < 4; j++) {
+        const ivec2 q = o * 2 + ivec2(j & 1, j >> 1);
+        v[j] = any(greaterThanEqual(q, pc.from)) ? vec4(0.0) : imageLoad(fine, q);
+        if (v[j].w > 0.5) far = min(far, v[j].z);
+    }
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 4; j++)
+        if (v[j].w > 0.5 && v[j].z <= far * 1.35 + 0.016) sum += v[j];
+    imageStore(coarse, o, sum.w > 0.5 ? sum / sum.w : vec4(0.0));
+}
+
+#elif defined(PASS_UP)
+layout(binding = 0, rgba16f) uniform image2D fine;
+layout(binding = 1, rgba16f) uniform readonly image2D coarse;
+layout(push_constant) uniform P { ivec2 to; ivec2 from; } pc;
+void main() {
+    const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.to)) || imageLoad(fine, o).w > 0.5) return;
+    const vec2 p = (vec2(o) + 0.5) * 0.5 - 0.5;
+    const ivec2 b = ivec2(floor(p));
+    const vec2 r = p - vec2(b);
+    vec4 v[4];
+    float far = 1e30;
+    for (int j = 0; j < 4; j++) {
+        v[j] = imageLoad(coarse, clamp(b + ivec2(j & 1, j >> 1), ivec2(0), pc.from - 1));
+        if (v[j].w > 0.5) far = min(far, v[j].z);
+    }
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 4; j++) {
+        const float w = ((j & 1) != 0 ? r.x : 1.0 - r.x) * ((j >> 1) != 0 ? r.y : 1.0 - r.y) + 0.0001;
+        if (v[j].w > 0.5 && v[j].z <= far * 1.45 + 0.02) sum += vec4(v[j].xy, v[j].z, 1.0) * w;
+    }
+    if (sum.w > 0.0) imageStore(fine, o, sum / sum.w);
+}
+
+#elif defined(PASS_MAKE)
+layout(binding = 0) uniform sampler2D frame_a;                      // the frame before, without its HUD where that is known (linear)
+layout(binding = 1) uniform sampler2D frame_b;                      // the new one
+layout(binding = 2, rgba16f) uniform readonly image2D field;
+layout(binding = 3, r32ui) uniform readonly uimage2D key;
+layout(binding = 4, rgba16f) uniform readonly image2D kept_a;
+layout(binding = 5, rgba16f) uniform readonly image2D kept_b;
+layout(binding = 6, r32ui) uniform readonly uimage2D bad_a;
+layout(binding = 7, r32ui) uniform readonly uimage2D bad_b;
+layout(binding = 8, rgba8) uniform writeonly image2D made;
+// flags: 1 A's own motion means something (it does not start after a cut); 2 the HUD is in the two frames
+layout(push_constant) uniform P { ivec2 size; ivec2 render; float t; int flags; } pc;
+
+float metres(float n) { return n > 0.00001 ? 1.0 / n : 100000.0; }
+float most(vec3 d) { return max(d.x, max(d.y, d.z)) * 255.0; }
+
+void main() {
+    const ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(o, pc.size))) return;
+    // More than one sample in 900 damaged, in either frame's motion: the real picture, not a guess
+    const ivec2 samples = (pc.render + 3) / 8;
+    const uint limit = uint((samples.x * samples.y + 899) / 900);
+    if (imageLoad(bad_a, ivec2(0, 0)).x >= limit || imageLoad(bad_b, ivec2(0, 0)).x >= limit) {
+        imageStore(made, o, vec4(texelFetch(frame_b, o, 0).xyz, 1.0));
+        return;
+    }
+    const vec2 size = vec2(pc.size), scale = size / vec2(pc.render), c = vec2(o) + 0.5;
+    const ivec2 last = pc.render - 1, r = clamp(ivec2(c / scale), ivec2(0), last);
+    const vec4 v = imageLoad(field, r);
+    const bool hole = imageLoad(key, r).x == 0u;
+    const vec2 m = v.xy * scale, qa = c + m * pc.t, qb = c - m * (1.0 - pc.t);   // where A and B hold the point
+    const bool in_a = all(greaterThanEqual(qa, vec2(0.0))) && all(lessThan(qa, size));
+    const bool in_b = all(greaterThanEqual(qb, vec2(0.0))) && all(lessThan(qb, size));
+    const vec3 a = textureLod(frame_a, qa / size, 0.0).xyz, b = textureLod(frame_b, qb / size, 0.0).xyz;
+    const vec4 ka = imageLoad(kept_a, clamp(ivec2(qa / scale), ivec2(0), last));
+    const float za = metres(ka.z), zb = metres(imageLoad(kept_b, clamp(ivec2(qb / scale), ivec2(0), last)).z);
+    bool see_a = in_a, see_b = in_b;
+    if (hole) {
+        // (nothing of B came here: B has something in front of it, and A shows it, unless A's is the nearer of the two)
+        if (in_a && in_b) see_a = za >= zb * 0.96 - 0.03, see_b = !see_a;
+    } else {
+        const float zp = metres(v.z);
+        see_a = in_a && za > zp * 0.985 - 0.02 && za < zp * 1.35 + 2.0;
+        see_b = in_b && zb > zp * 0.985 - 0.02;                     // (a texel's width into the figure beside it)
+        // (feet on the ground: as far away as it, but moving otherwise)
+        if (see_a && (pc.flags & 1) != 0 && za < zp * 1.05 + 0.3) {
+            const float speed = max(length(v.xy), length(ka.xy));
+            if (speed > 3.0 && length(ka.xy - v.xy) > max(3.5, 0.45 * speed)) see_a = false;
+        }
+        if (!see_a && !see_b) see_b = in_b, see_a = in_a && !in_b;
+    }
+    float wa = see_a == see_b ? 1.0 - pc.t : see_a ? 1.0 : 0.0;
+    vec3 color = a * wa + b * (1.0 - wa);
+    if (see_a && see_b) {
+        const float apart = most(abs(a - b));
+        // Both see the point and do not agree on it: the motion is not this thing's own (hair, smoke, water). The nearer frame's alone:
+        // the two over one another is the ghost
+        color = mix(color, pc.t < 0.5 ? a : b, smoothstep(24.0, 56.0, apart));
+        // ... but what stays where it is on the screen over a world that moves is shown where it is
+        if (length(m) > 3.0 && apart > 32.0) {
+            const vec3 sa = texelFetch(frame_a, o, 0).xyz, sb = texelFetch(frame_b, o, 0).xyz;
+            const float still = most(abs(sa - sb));
+            const float w = clamp((0.32 * apart - still) / max(0.12 * apart, 1.0), 0.0, 1.0) * clamp((26.0 - still) / 10.0, 0.0, 1.0) *
+                            clamp((apart - 32.0) / 16.0, 0.0, 1.0);
+            color = mix(color, mix(sa, sb, pc.t), w);
+        }
+    }
+    // The HUD lies in the two frames (it could not be told from the scene): whatever did not change is not moved. Only then: a thing
+    // thinner than its move (a sword's swing) also leaves the two alike where it passes, and is lost by this
+    if ((pc.flags & 2) != 0 && length(m) > 2.0) {
+        const vec3 sa = texelFetch(frame_a, o, 0).xyz, sb = texelFetch(frame_b, o, 0).xyz;
+        if (most(abs(sa - sb)) < 4.5) color = mix(sa, sb, pc.t);
+    }
+    if (!see_a && !see_b) color = texelFetch(frame_b, o, 0).xyz;    // (it came in from outside the picture)
+    imageStore(made, o, vec4(color, 1.0));
+}
+#endif

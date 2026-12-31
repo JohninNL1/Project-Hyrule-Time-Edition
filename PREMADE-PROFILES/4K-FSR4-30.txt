@@ -1,0 +1,39 @@
+# Project Hyrule — 4K with AMD FSR 4 at a locked, evenly paced 30 fps: the 3D at 1920x1080 (50 %), FSR 4 to 3840x2160 with the scene's own
+# motion, the HUD at 4K. To try: its memory and time are computed, not measured. It needs about 365 MB more than 1080P-FSR4-60. With too
+# little free the picture is stretched without an upscaler ("AMD FSR 4: ... no room" in the log): then take 1440P-FSR4-FG60 or 4K-FSR1-30.
+# Copy as hyrule_env.txt beside eboot.bin, with 4K-FSR4-30.ini as hyrule_options.ini. Restart after changing profiles.
+HOS_KLOG=1
+HOS_HANDHELD=0
+HOS_OUTPUT_RES=3840x2160
+HOS_PS5_DISPLAY=auto
+HOS_FPS_MAX=30
+HOS_PERF_30=1
+HOS_OPTIONS_PROFILE=4k-fsr4-30
+# the 3D's share of the output is the menu's Render resolution, live: 50 % is 1920x1080; 33 % (1280x720) where a heavy place dips
+HOS_DYNRES=menu
+HOS_RES_SCALE=menu
+
+# ---- shader translation and driver: the prepared package is made for these values; keep them ----
+RX_VK_GPL=1
+RX_VK_GP_TABLE=1
+RX_VK_MESH_NOCULL=2c56dc1006942f74
+RX_VK_TASK_NOOCCL=2c56dc1006942f74
+RX_VK_NO_STATE_LIST=1
+
+# ---- the upscaler is the menu's row (FSR 4, FSR 3.1 or Off); the PC's upscalers off ----
+RX_VK_DLSS=0
+RX_VK_XESS=0
+
+# ---- frame generation off: at 4K its frames would take about 620 MB more ----
+RX_VK_FRAMEGEN=0
+
+# ---- tested performance values ----
+RX_VK_READBACK_LATE=newest,3980
+RX_VK_TEX_AHEAD=1
+RX_VK_TEX_AHEAD_MS=2
+RX_VK_TEX_AHEAD_MB=4
+RX_VK_TEX_AHEAD_RESERVE_MB=64
+HOS_SYNC_TABLE_COMPACT=1
+HOS_VIDEO_WORKER_OFF=0
+# FSR 4 and the game's own images need more memory at 4K: 256 MB less is kept for textures
+RX_VK_VRAM_MB=1280

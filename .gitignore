@@ -1,0 +1,66 @@
+# ---- never commit the game or anything made from it ----
+/work/
+/dist/
+# (the builder's: builder/)
+/PS5 title/
+/builder/PS5 title/
+hyrule-builder.log.old
+hyrule-builder
+*.exe
+*.[nN][uU][pP]
+*.[nN][sS][pP]
+*.[xX][cC][iI]
+*.[kK][eE][yY][sS]
+*.[sS][pP][vV][pP][aA][cC][kK]
+*.[fF][gG][wW]
+# Owner-derived prepared release banks and their completion records.
+prepared/
+hyrule_programs*.bin
+hyrule_programs*.idx
+hyrule_driver.pack*
+programs.manifest
+driver.manifest
+driver.manifest.json
+# A custom --out can be inside the checkout; exclude its title, staging and backups.
+[pP][pP][sS][aA]93339/
+.[pP][pP][sS][aA]93339-*/
+# Game-derived ROMFS replacements, including copies outside title/mods/.
+*.[bB][gG][yY][mM][lL]
+*.[bB][nN][tT][xX]
+*.[bB][lL][aA][rR][cC]
+*.[bB][fF][oO][tT][fF]
+*.profraw
+# Local presentation inputs, supplied by the owner rather than the source repository.
+/oot.flac
+/icon0.png
+/icon0.dds
+/pic0.dds
+/pic1.dds
+/pic2.dds
+/snd0.at9
+/ps5/sce_sys/*.at9
+/ps5/sce_sys/param.sfo
+# Owner-derived ROMFS replacements. Keep the empty source directory for the builder.
+/title/mods/*
+!/title/mods/.gitkeep
+# ---- locally supplied build tools and release bundles ----
+/deps/
+/toolchains/
+/.local/
+/release*.zip
+# ---- build leftovers ----
+__pycache__/
+*.pyc
+*.o
+*.o??????
+*.tmp
+*.[dD][lL][lL]
+*.so
+/third_party/a64-kit/lift/liba64emit.so.sha1
+/third_party/a64-kit/lift/a64emit.dll.sha1
+*.log
+/build.status
+/build_args.txt
+
+# Owner-supplied native loading artwork; packaged locally, never public source.
+/assets/loading/

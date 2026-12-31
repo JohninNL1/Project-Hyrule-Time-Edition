@@ -1,0 +1,26 @@
+AMD FidelityFX Super Resolution 1.0, FP32 EASU/RCAS.
+Upstream: https://github.com/GPUOpen-Effects/FidelityFX-FSR
+Copied unchanged from https://github.com/exploitizm/mkw-pit-stop/tree/da27c9ef8a2bd1a336b3faac71234d144e568e70/runtime/shaders/ffx
+Sibling source directory was clean. SHA-256 of copied files:
+f60e2722fcd13989523b9164d776ab382b3692791767f3bf8bb19967f763f3fb  ffx_a.h
+93c3922362ea7fc99cbcc698ca30c98de4f8c246d1fbb0b09e015ddef38ce3a5  ffx_fsr1.h
+db089274ce766da70f5b7d791029c3486f9f9e27c8c79c652689603d3192e802  LICENSE.txt
+
+Headers retain AMD MIT notice and ffx_a.h also retains Michal Drobot MIT notice.
+The local compute entry points are original glue; EASU/RCAS math is unchanged.
+Input colours remain linear at the public transfer/blit interface. The preferred
+input image is RGBA8_SRGB with MUTABLE_FORMAT and a compatible RGBA8_UNORM
+sampled view: transfer blits encode once at input resolution, while EASU samples
+perceptual values without repeating powers for each output tap. No SRGB storage
+image support is required. Unsupported format/image/view combinations retain the
+original RGBA8_UNORM/software-sRGB path. Image-format feature/support queries
+qualify the preferred path; allocation/device failures still disable the module.
+The encoded input quantizes perceptual values once to eight bits. Host regression
+comparisons against the original path bound the resulting colour differences;
+this is not a bit-identical transformation. EASU/RCAS math is unchanged.
+Output remains linear RGBA8_UNORM; the existing sRGB swapchain blit encodes it.
+The EASU pipeline specializes constant 0 to remove per-tap transfer arithmetic.
+EASU temporary stores perceptual RGB; RCAS output converts back to linear.
+Alpha is opaque. Sharpness [0,1]: 0 bypasses sharpening, 1 is strongest.
+Rebuild public embedded SPIR-V: python3 ps5/upscale/fsr1/compile_shaders.py
+No proprietary shader or DLL inputs are used.

@@ -1,0 +1,39 @@
+PROJECT HYRULE: TIME EDITION - BUILDER FOR THE PS5
+
+This makes the PS5 title from your own copy of Ocarina of Time for Nintendo Switch 2. It holds no game files, and nobody
+can give you one: you need your own.
+
+WHAT YOU NEED
+  - Your own game file, version 1.1.1, as one .nup file (about 24 GB)
+  - A PC with Windows 10 or 11 (Intel or AMD), or a Mac
+  - @MEMORY@
+  - @DISK@ GB of free disk space for the first build, besides your game file
+  - An internet connection
+  - Time: @TIME@
+  - A base PS5 that can run homebrew, on system software 13.60
+
+HOW TO START
+@START@
+WHAT HAPPENS
+  The builder looks for Docker Desktop, which it does its work in. If that is not there, it asks once and installs it.
+  Then it checks your game file, makes the tools, prepares every shader for the PS5 and builds the title. You can leave the
+  computer alone: it stays awake, tries again when the internet drops, and needs no answers. You can stop it at any
+  time; the next start goes on where it was.
+
+  At the end you have the folder "PS5 title" with the title in it, and "HOW TO INSTALL.txt", which says which file goes
+  where on your PS5.
+
+4K AT 60, WITH THE PS5'S OWN UPSCALER (QSSR)
+  Put your own copy of libScePsmlMfsr2b.prx, taken from your PS5, beside the builder before you start. The builder finds
+  it. That file belongs to Sony: it is not here, and please do not ask for it. Without it the top mode is 4K at 30.
+
+AFTER THE BUILD
+  The builder's work in Docker takes tens of GB. To remove it: @CLEAN@
+  Keep it if you want to build a newer version later: that goes much faster.
+
+IF SOMETHING GOES WRONG
+  The last lines in the window say what and why. Everything is in hyrule-builder.log beside the builder.
+  Questions and problems: https://github.com/JohninNL1/Project-Hyrule-Time-Edition/issues
+
+The source code is in the folder "source" (GPL-3.0). Its docs folder explains all settings; docs/credits.md names the
+projects this one is built on.
