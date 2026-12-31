@@ -30,7 +30,7 @@ python3 -I -B tests/test_build_title.py
 
 ## The builder and the rules for this source
 
-The builder for Windows and macOS has its own tests. They need only Go: a stand-in answers in Docker's place, so that a failed download, a step without memory, a Docker that stops and a full disk can be tried in seconds. [`builder.yml`](../.github/workflows/builder.yml) runs them on Windows, macOS and Linux for every change.
+The builder for Windows and macOS has its own tests. They need only Go: a stand-in answers in Docker's place, so that a failed download, a step without memory, a Docker that stops and a full disk can be tried in seconds. They run on your own computer, not on GitHub. [`builder/release.py`](../builder/release.py) runs them before it makes the archives, and stops when one fails.
 
 ```sh
 cd builder && go vet ./... && go test ./...
