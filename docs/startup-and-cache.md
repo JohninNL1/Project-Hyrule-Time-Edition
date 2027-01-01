@@ -73,6 +73,7 @@ During a fresh PC build, program admission verifies the seed and program bank be
 | --- | --- |
 | `hyrule_shaders.bin` beside `eboot.bin` | Owner-derived seed; admission checks it against the prepared inventory. |
 | `loading/logo.rgba` | The start-up screen's logo, made from [`assets/logo.png`](../assets/logo.png) by [`ps5/loading_assets.py`](../ps5/loading_assets.py). `PS5_LOADING_ARTWORK=FILE` names another picture. Over the loading screens in the game there is only a spinner. |
+| `loading/controllers.rgba` | The controllers in the settings menu's Button guide, made from [`assets/controllers.png`](../assets/controllers.png) in the same way. Read when the guide is opened the first time; without it the guide has its words alone. |
 | `prepared/completion.json` | Build-time seal covering both completed inventories and their source/target identities. |
 | `prepared/programs.manifest` | Actual program stamp, complete seed/record inventory and file digests. |
 | `prepared/hyrule_programs.zst.bin` and `.zst.idx` | Compressed translated programs and index, read in place. |

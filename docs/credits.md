@@ -44,8 +44,11 @@ Oberon's original Longshot port list also credits #341, #391, #446, #472, #637, 
 | [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) · AMD, [beamng-fsr4-linux](https://github.com/Mob1K7105/beamng-fsr4-linux) · Mob1K7105, [bbport](https://github.com/deadinside28/bloodborne_pc) · deadinside28, [FSR-4.1.1-linux](https://github.com/johnpanos/FSR-4.1.1-linux) · johnpanos, [dxil-spirv](https://github.com/HansKristian-Work/dxil-spirv) · Hans-Kristian Arntzen | FSR 4.1.2 Lite's network and programs, their extraction and translation to SPIR-V, and the code that runs them. Modified for this GPU, not an AMD release. [Notice and licences](../third_party/fsr4_lite/NOTICE.md) |
 | [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) · AMD and Michal Drobot | MIT-licensed FP32 EASU/RCAS headers, with reference glue from SpaceAnimalsRecomp and header provenance through [mkw-pit-stop](https://github.com/exploitizm/mkw-pit-stop). [License](../gpu/vk/shaders/fsr1/LICENSE.txt) · [Source record](../gpu/vk/shaders/fsr1/SOURCE.txt) |
 | [PS5 native app boilerplate](https://github.com/drakmor/ps5-native-app-boilerplate) and [Visual-PS5](https://github.com/RastaFairy/Visual-PS5) | Shell asset validation reference and native ATRAC9 encoder source used for optional local selection audio. [Presentation details](ps5-home-screen-presentation.md) |
+| [Playstation 5 Dualsense](https://sketchfab.com/3d-models/playstation-5-dualsense-878c1f882808477ab81c2fe86d5a3936) · [AHarmlessPotato](https://sketchfab.com/AHarmlessPotato) | The DualSense in the settings menu's Button guide (`assets/controllers.png`, the upper two pictures), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Turned, lit and rendered anew, through GHOSTLIGHT. |
+| GHOSTLIGHT by JohninNL | The PS VR2 Sense controllers in the same guide (the lower two pictures): its own approximate model, made after product references. |
 
 The icon, the backgrounds and the logo of this title are this project's own pictures. None of them comes from the game, from Nintendo or from another project.
+PlayStation, DualSense and PlayStation VR2 Sense are marks of Sony Interactive Entertainment, which has no part in this project.
 
 ## License notices
 

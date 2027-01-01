@@ -41,7 +41,7 @@ The rest of this page describes **every** row, as `HOS_FULL_MENU=1` in `hyrule_e
 - **Change a value:** D-pad left and right. The confirm button acts as right on a value row.
 - **Confirm and back:** the confirm button is the one bound to the Switch's A and the back button is the one bound to B. With the profiles' bindings (the Swap Face layout), **Cross confirms and Circle goes back**, and the menu shows the PlayStation symbols. Settings saved by a build from before keep the Nintendo layout, where it is the other way round, until you change **Layout preset**. A different Layout preset or binding on the Controls page also changes the menu's buttons.
 - **Switch tabs:** L1 or L2 for the previous tab and R1 or R2 for the next. The tabs are Graphics, Audio, Gameplay, Controls and Debug, and the list wraps around.
-- **Pages:** confirm on **Motion** (Controls tab), **FPS counter details** (Gameplay tab) or **Controls** (Controls tab) to open that page. Back returns to the tab.
+- **Pages:** confirm on **Button guide** (Controls tab, every button on a picture of the controller), **Motion** (Controls tab), **FPS counter details** (Gameplay tab) or **Controls** (Controls tab) to open that page. Back returns to the tab.
 - **Game input:** while the menu is open, the game receives no controller input. Buttons still held when the menu closes are ignored until you release them. [Input while the menu is open](../host/nn_hid.c)
 
 On a PC the controller chord is Select + Start, and the keyboard and mouse also work. The PS5 port has no keyboard or mouse ([PS5 input layer](../host/ps5/hos_sdl_ps5.c)), so rows for keys and the mouse do nothing there.
@@ -217,6 +217,7 @@ The **FPS counter details** page has these rows. All of them are Off/On, and non
 | HD rumble | Off, On | On | On | `hd_rumble` | The game's fine rumble, each side of the controller on its own. Off: the simple rumble of an older controller. Rumble strength counts for both. | PS5 only. If the console refuses it, the simple rumble stays. [haptics.c](../host/ps5/haptics.c) |
 | Light bar | Off, Hearts | Hearts | Hearts | `light_bar` | Green with all hearts, over yellow to red, and a slow beat on the last one. Off: the console's own colour. | PS5 only. [pad_feel.c](../host/ps5/pad_feel.c) |
 | Trigger feel | Off, On | On | On | `trigger_feel` | R2 pulls like a string while the bow or the slingshot is drawn, has a click point while the hookshot is held, and resists while fishing. | PS5 only. |
+| Button guide | Opens a page | — | — | None | What every button does, shown on a picture of the DualSense or of the PS VR2 Sense controllers. Up and Down choose a line, Left and Right a topic, L1 and R1 the controller. | PS5 only, with the title's own button layout. |
 | Motion | Opens a page | — | — | None | Opens the Motion page below. | — |
 
 The **Motion** page:

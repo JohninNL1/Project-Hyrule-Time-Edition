@@ -11,11 +11,13 @@
 #include "vk_paths.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "imgui.h"
@@ -507,6 +509,31 @@ void prebake(const float* px, int n) {
 ImTextureData* loading_artwork(float* width, float* height) {
     *width = artwork_width; *height = artwork_height;
     return loading_artwork_;
+}
+/// (hyrule) The Button guide's pictures (gpu/headset/button_guide.h), made by the build from assets/controllers.png. 24 MB, so not read before they are asked for, and not on
+/// the thread that draws. nullptr until the graphics chip has them, and for good when the file is missing
+ImTextureData* controller_pictures() {
+    static std::atomic<int> read{0};   // (1: being read, 2: read, 3: not there)
+    static loading_ui::Artwork art;
+    static ImTextureData* made = nullptr;
+    if (made) return made->Status == ImTextureStatus_OK ? made : nullptr;
+    int none = 0;
+    if (read.compare_exchange_strong(none, 1)) {
+        std::thread([] {
+            const std::string path = game_folder_path() + "loading/controllers.rgba";
+            const bool ok = loading_ui::read_artwork(path.c_str(), art);
+            if (!ok) logf("vk: ui: the Button guide has no pictures: %s is missing or damaged", path.c_str());
+            read.store(ok ? 2 : 3, std::memory_order_release);
+        }).detach();
+    } else if (none == 2) {
+        made = IM_NEW(ImTextureData)();
+        made->Create(ImTextureFormat_RGBA32, (int)art.width, (int)art.height);
+        memcpy(made->GetPixels(), art.rgba.data(), art.rgba.size());
+        made->UseColors = true;
+        art = {};
+        ImGui::RegisterUserTexture(made);
+    }
+    return nullptr;
 }
 ImTextureData* logo(float* aspect) {
     *aspect = logo_aspect;

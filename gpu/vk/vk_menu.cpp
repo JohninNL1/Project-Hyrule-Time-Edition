@@ -50,6 +50,7 @@
 #ifdef HYRULE_HEADSET
 #include "../headset/present.h"
 #endif
+#include "../headset/button_guide.h"   // (the Button guide page: which button does what)
 #include "ps5_menu_rows.h"
 #include "vk_menu_keys.h"   // (which gamepad buttons confirm and go back: those A and B are bound to)         // (how it looks: Dear ImGui, vk_imgui.h)
 #include "vk_dlss.h"
@@ -1779,6 +1780,8 @@ Row rows[] = {
      "meeting, and the title screen alone.", nullptr, false, true},
 
     // Controls (17 rows; Motion opens the 6 TAB_MOTION rows, Controls its page with the 2 TAB_PAGE rows)
+    {TAB_CONTROLS, "Button guide", nullptr, 0, 0, 0, nullptr,   // (gpu/headset/button_guide.h: opens its page; row_shown)
+     "What every button does, shown on a picture of the controller: the DualSense, and the PS VR2's own controllers with what your hands can do."},
     {TAB_CONTROLS, "Controller in background", &opts.pad_background, 0, 1, 1, tx_onoff,
      "Whether the controller plays the game while another window has the focus.", hn_background, false, true},
     {TAB_CONTROLS, "Mouse camera", &opts.mouse_native, 0, 2, 1, tx_mousecam, "How the captured mouse turns the camera.",
@@ -2139,6 +2142,15 @@ void outputs_sync() {
 
 int cur_tab = TAB_GRAPHICS;
 int tab_selected[TAB_FPS_DEV + 1] = {};   // (and the pages' a row opens: Motion, the FPS counter's details)
+bool is_guide_row(const Row& r) { return r.tab == TAB_CONTROLS && !r.value && !strcmp(r.name, "Button guide"); }
+/// The guide tells of one layout, the PS5 title's: no guide with another
+bool guide_here() {
+#ifdef __PROSPERO__
+    return opts.pad_layout == 2;
+#else
+    return false;
+#endif
+}
 bool is_motion_row(const Row& r) { return r.tab == TAB_CONTROLS && !r.value && !strcmp(r.name, "Motion"); }
 bool is_fps_dev_row(const Row& r) { return r.tab == TAB_GAMEPLAY && !r.value && !strcmp(r.name, "FPS counter details"); }
 
@@ -2220,7 +2232,7 @@ void ps5_rows_find() {
     if (picture_run >= 0 && !qssr_here())
         for (Row& r : rows) if (r.value == &opts.picture_mode) r.hi = HOS_PICTURE_4K30;   // (host/ps5_picture_mode.h)
     for (int k = 0; k < kRows; k++)
-        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value) &&
+        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value) && !is_guide_row(rows[k]) &&
                         rows[k].value != &pssr_scale && rows[k].value != &native_sharpness && rows[k].value != &adaptive_4k;
 }
 bool ps5_row(int i) { return !ps5_hidden[i]; }
@@ -2230,7 +2242,7 @@ bool row_shown(int i) {
            (v != &opts.resolution || !pssr_scales()) && (v != &pssr_scale || pssr_scales()) &&
            (v != &native_sharpness || (qssr_base() && !getenv("RX_VK_QSSR_SHARPNESS") && !getenv("RX_VK_QSSR_OPTIONS"))) &&
            (v != &adaptive_4k || adaptive_available()) && (v != &opts.resolution || !adaptive_target_fps()) &&
-           (!vr_row(v) || headset_title()) &&
+           (!vr_row(v) || headset_title()) && (!is_guide_row(rows[i]) || guide_here()) &&
            ((rows[i].cheat < 0 && v != &opts.damage_taken) || cheats_on()) && (v != &opts.reflex || reflex_available()) &&
            (v != &opts.antilag || antilag_available()) && (v != &opts.intel_compiles || intel_compiler_row()) &&
            (v != &opts.intel_quick || intel_compiler_row()) &&
@@ -3340,7 +3352,7 @@ const std::vector<int>& bindable_keys() {
     }
     return k;
 }
-int page = 0;          // 0 the options, 1 the controls, 3 the teleport list, 4 the inventory, 5 the restart question (2: was the
+int page = 0;          // 0 the options, 1 the controls, 3 the teleport list, 4 the inventory, 5 the restart question, kGuidePage (2: was the
                        // debug tools' own page, now on the Debug tab)
 int csel = 0, ccol = menu_hit::kCtlPrimary;   // the page's row (options, then bindings and reset) and binding column
 const int kTop = tab_row_count(TAB_PAGE);   // (Layout preset and Button prompts: a preset shows in the grid at once)
@@ -4169,6 +4181,10 @@ void draw_tune_bar(ui::Ctx& c) {
     ui::prompts(c, ImVec2(px0, by1 - 32 * s), tune_prompts, 4, true);
 }
 
+constexpr int kGuidePage = 6;
+guide::State guide_at;   // (where the player is in it: kept while the title runs)
+void draw_guide(ui::Ctx& c) { guide::draw(c, title_banner(c, "Button guide", nullptr), guide_at, ui::controller_pictures()); }
+
 void draw_controls(ui::Ctx& c) {
     using enum menu_hit::CtlColumn;
     // (the page's own rows first, kTop of them (the layout preset, the button prompts), then a row per control and Reset to
@@ -4665,6 +4681,7 @@ void draw_menu(ui::Ctx& c) {
     else if (page == 1) draw_controls(k);
     else if (page == 3) draw_teleport(k);
     else if (page == 4) draw_inventory(k);
+    else if (page == kGuidePage) draw_guide(k);
     else if (quick_debug && cur_tab == TAB_DEBUG) draw_quick_debug(k);
     else if (tune_mode) draw_tune_bar(k);
     else draw_options(k);
@@ -6456,6 +6473,9 @@ void menu_tick() {
             }
             if (item_choice != chosen) inventory_reveal();   // (a click on a card: its page)
         }
+    } else if (open_now.load() && page == kGuidePage) {
+        if (press[5]) page = 0, changed = true;   // (to the Controls tab, its row still selected)
+        else if (guide::step(guide_at, press[2] - press[1], press[4] - press[3], tab_right - tab_left)) changed = true;
     } else if (open_now.load() && page == 3) {   // the teleport list
         if (mouse) teleport_mouse(ptr, mx, my, press, changed);
         if (press[5]) page = 0, changed = true;   // (to the Debug tab, Teleport still selected)
@@ -6588,6 +6608,11 @@ void menu_tick() {
             }
         } else if (r.cheat >= 0) cheat_press(r.cheat, press, changed);   // (a debug tool: on the Debug tab itself)
         else if (press[7] && is_motion_row(r)) cur_tab = TAB_MOTION, tab_selected[TAB_MOTION] = 0, press[7] = false, changed = true;
+        else if (press[7] && is_guide_row(r)) {   // (the first time: the controllers the player most likely holds)
+            static bool seen = false;
+            if (!seen) seen = true, guide_at.controller = vr_worn() ? 1 : 0;
+            page = kGuidePage, press[7] = false, changed = true;
+        }
         else if (press[7] && is_fps_dev_row(r)) cur_tab = TAB_FPS_DEV, tab_selected[TAB_FPS_DEV] = 0, press[7] = false, changed = true;
         else if (press[7] && is_share_row(r)) share_pipeline_list(), press[7] = false, changed = true;
         else if (press[7] && is_laptop_row(r)) weak_laptop_apply(), press[7] = false, changed = true;

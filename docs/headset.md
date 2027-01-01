@@ -34,7 +34,7 @@ While you hold ZL (L2) you turn towards what Link faces. When you aim, in cutsce
 ## The Sense controllers
 
 New, and not tried on a console yet. Switch them on and they play, beside the DualSense or without it. The buttons are those of a DualSense with the same name, so what
-the game shows on the screen is right. Only these are different while you play:
+the game shows on the screen is right. In the settings menu, **Controls > Button guide** shows each of them on a picture. Only these are different while you play:
 
 | On the Sense controllers | What it does |
 | --- | --- |

@@ -604,6 +604,7 @@ def main():
         title_id = json.load(open(os.path.join(ROOT, "ps5", "sce_sys", "param.json")))["titleId"]
         app = os.path.join(os.environ.get("PS5_DIST") or os.path.join(ROOT, "dist"), title_id)
         loading_assets["stage_artwork"](loading_source, os.path.join(app, "loading", "logo.rgba"))
+        loading_assets["stage_artwork"](os.path.join(ROOT, "assets", "controllers.png"), os.path.join(app, "loading", "controllers.rgba"))   # (the Button guide)
         prepared_assets["stage"](prepared, app, seed, os.environ.get("PS5_STARTUP_PROFILE"))
     if not linked and qssr_prx:
         try:
