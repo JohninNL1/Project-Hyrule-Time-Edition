@@ -53,6 +53,8 @@ namespace qs = qssr_stream;
 struct QssrBridge { uint32_t w, h; };
 static std::vector<QssrBridge*> alive;
 static int32_t create_rc, emit_rc, export_rc;
+static uint32_t refused;   // (the options with which a frame is refused)
+static int asked;
 static uint64_t frame_no = 100, room = 4ull << 30, taken_words, marked;
 static bool hook = true;
 static std::string said;
@@ -78,7 +80,9 @@ void defaults(QssrBridgeFrame& f, uint32_t w, uint32_t h) { f = {}; f.preExposur
 uint64_t context_bytes(const QssrBridge* b) { return b ? 170655744 : 0; }
 int32_t emit(QssrBridge* b, const QssrBridgeFrame& f, const Block& k, bool fresh, Frame& out) {
     CHECK(b == alive.back() && k.words && !under_way.count(k.words));
+    asked++;
     if (emit_rc) return emit_rc;
+    if (f.optionFlags & refused) return ERR_LAYOUT;
     emits.push_back({f, k.words, fresh});
     for (int i = 0; i < 100; i++) words[i * 6] = 0xc0047600, words[i * 6 + 1] = i;   // (SET_SH_REG, whole)
     out = {words, 600};
@@ -258,7 +262,7 @@ int main() {
     if (mode == "emit" || mode == "export") {   // (one bad frame is a bad frame; three in a row and FSR 4 draws)
         int32_t& rc = mode == "emit" ? emit_rc : export_rc;
         rc = (int32_t)0x8a8a0002; CHECK(!e.evaluate(cmd, f) && !e.evaluate(cmd, f) && qssr_draws());
-        rc = 0; CHECK(e.evaluate(cmd, f));
+        rc = 0; CHECK(e.evaluate(cmd, f) && emits.back().f.optionFlags == 10);   // (and nothing was left out for it)
         next_frame(), recorded.clear();
         rc = (int32_t)0x8a8a0002; CHECK(!e.evaluate(cmd, f) && !e.evaluate(cmd, f) && qssr_draws() && !e.evaluate(cmd, f) && !qssr_draws());
         CHECK(qssr_here() && qssr_now() == QssrNow::Gone);   // (the row stays and says so)
@@ -266,6 +270,17 @@ int main() {
         CHECK(soon == 1);                                    // (its memory goes back by itself, and FSR 4 looks for it)
         for (int i = 0; i < 8; i++) next_frame();
         CHECK(alive.empty() && blocks_alive == 0);
+        return puts("OK"), 0;
+    }
+    if (mode == "effects") {   // (an effect it will not do is left out, from that frame on and without a frame lost; the other one, and QSSR itself, stay)
+        refused = atoi(getenv("T_REFUSED"));
+        const uint32_t left = 10 & ~refused;
+        CHECK(e.evaluate(cmd, f) && qssr_draws() && emits.size() == 1);
+        CHECK(emits[0].f.optionFlags == left && emits[0].f.sharpness == (left & 8 ? 0.2f : 0.f) && emits[0].fresh);
+        CHECK(said.find("FSR 4 draws from now on") == std::string::npos && said.find("declined") != std::string::npos);
+        const int before = asked;
+        for (int i = 0; i < 5; i++) next_frame(), CHECK(e.evaluate(cmd, f) && emits.back().f.optionFlags == left && !emits.back().fresh);
+        CHECK(asked == before + 5 && qssr_draws() && blocks_alive <= 6);   // (not asked for again with every frame)
         return puts("OK"), 0;
     }
     if (mode == "odd") {   // (a frame between two sizes, 3573x2010 on a console as the 3D went from 92 % to the whole picture: not one it has. That frame goes without, no more)
@@ -374,6 +389,8 @@ def main():
         run("options", T_FLAGS="10", T_SHARP="0.15", RX_VK_QSSR_OPTIONS="10", RX_VK_QSSR_SHARPNESS="15")
         run("options", T_FLAGS="2", T_SHARP="1", RX_VK_QSSR_OPTIONS="7", RX_VK_QSSR_SHARPNESS="400")
         run("emit")
+        for left_out in ("2", "8", "10"):
+            run("effects", T_REFUSED=left_out)
         run("export")
         run("create", T_RC="0x7fff0004", T_WORD="would not start")
         run("create", T_RC="0x8a8a0016", T_WORD="the bridge failed")

@@ -38,7 +38,8 @@ extern "C" void test_flushed(uintptr_t line) { flushed.insert(line); }
 #endif
 // ---- the console: direct memory, a module with its functions at fixed places, no submit and no wait allowed
 static int maps, frees, dispatches, loads, unloads;
-static uint32_t odd_packet;
+static uint32_t odd_packet, exposure_header = 0xc0055000;
+static int exposures = 1, exposure_late;   // (what the module sends for its own exposure: that often, and after the first dispatch instead of before it)
 extern "C" {
 int64_t sceKernelGetDirectMemorySize(void) { return 1ll << 33; }
 int32_t sceKernelAllocateDirectMemory(int64_t, int64_t, size_t, size_t, int, int64_t* at) { *at = 0x1000 * ++maps; return 0; }
@@ -78,10 +79,16 @@ static int32_t dispatch(const void*, void* buffer, const void* dp) {
     constants[39] = 0x2c | ((const uint8_t*)dp)[0x64];                       // (the shaders' flags: bit 0, the history is not to be used)
     constants[586] = dispatches == 0 || ((const uint8_t*)dp)[0x64];
     put(b.up, 0x10, constants);
+    uint32_t options; std::memcpy(&options, (const char*)dp + 0x68, 4);
+    const auto exposure = [&] {   // (DMA_DATA, seven words: as the module's frames have it on a console with automatic exposure)
+        for (int i = 0; (options & 2) && i < exposures; i++) { *b.up++ = exposure_header; for (uint32_t k = 0; k < (exposure_header >> 16 & 0x3fff) + 1; k++) *b.up++ = 0xa0 + k; }
+    };
+    if (!exposure_late) exposure();
     const uint64_t at = (uint64_t)(uintptr_t)(data + 1);
     for (int i = 0; i < kDispatches; i++) {
         put(b.up, 0x76, {0x240, (uint32_t)at, (uint32_t)(at >> 32), (uint32_t)i});
         put(b.up, 0x15, {1, 1, 1, 0x41});
+        if (i == 0 && exposure_late) exposure();
         if (i == 50) put(b.up, 0x10, std::vector<uint32_t>(1755, 7));
         if (i == 60) *b.up++ = 0xffff1000;
     }
@@ -208,6 +215,28 @@ int main() {
         submit(w); CHECK(holds(0x333000, 0x80000003));                       // (and another start than the last one's)
         submit({0xc0027600, 0x240, 5}); submit({0x12345678}); submit({});     // (cut short, or not commands)
         CHECK(holds(0x333000, 0x80000003));
+    }
+
+    // its own exposure measured (option 2) puts one DMA_DATA before the first dispatch: a command like the others, kept as it is. It is not expected from a frame
+    // that did not ask for it, and another one, or one somewhere else, is not known
+    {
+        const auto sends = [&](uint32_t options, int& found) {
+            f.optionFlags = options, f.sharpness = options & 8 ? .2f : 0, found = 0;
+            const int32_t rc = qs::emit(bridge, f, b, false, two);
+            if (!rc) CHECK(qs::pieces(two, [&](const uint32_t* w, uint32_t count) {
+                for (uint32_t at = 0; at < count; at += (w[at] >> 16 & 0x3fff) + 2)
+                    if ((w[at] >> 8 & 0xff) == 0x50) { found++; for (uint32_t k = 0; k < 6; k++) CHECK(w[at] == 0xc0055000 && w[at + 1 + k] == 0xa0 + k); }
+            }));
+            return rc;
+        };
+        int found;
+        CHECK(sends(0, found) == 0 && found == 0); CHECK(sends(8, found) == 0 && found == 0);
+        CHECK(sends(2, found) == 0 && found == 1); CHECK(sends(10, found) == 0 && found == 1);
+        exposures = 2; CHECK(sends(10, found) == qs::ERR_LAYOUT); exposures = 1;
+        exposure_late = 1; CHECK(sends(10, found) == qs::ERR_LAYOUT); exposure_late = 0;
+        for (uint32_t h : {0xc0055001u, 0xc0045000u}) { exposure_header = h; CHECK(sends(10, found) == qs::ERR_LAYOUT); }
+        exposure_header = 0xc0055000, odd_packet = 0x50; CHECK(sends(8, found) == qs::ERR_LAYOUT); odd_packet = 0;
+        f.optionFlags = 0, f.sharpness = 0;
     }
 
     // a command it was not tested with (an indirect buffer, which the console faults): nothing at all is recorded

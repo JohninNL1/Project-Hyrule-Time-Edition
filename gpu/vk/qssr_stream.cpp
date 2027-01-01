@@ -53,6 +53,10 @@ int32_t dispatch_fresh(const void* context, void* commands, const void* paramete
 }
 std::atomic<uint64_t> marked{0}, words_taken{0};
 
+// Its own exposure (option 2) puts this before the first dispatch: DMA_DATA, seven words, its data in the block. Seen with the module of 13.60 on a base
+// PS5 (VIVR's QSSR, 2026-12-31), where it runs as it is. Without it known here every frame with automatic exposure was refused, and FSR 4 drew
+constexpr uint32_t kMeasures = 0xc0055000u, kMeasureOption = 2;
+
 // The driver's two registers after a frame (qssr_stream.h): pairs of a register and its value, as the module's own tables have them. Whether the
 // command's count is in words or in pairs is not certain from the module's own: four, and the two pairs twice, are right either way
 constexpr uint32_t kUserData0 = 0x240, kTmpringSize = 0x218, kSwizzle = 1u << 31, kTableCount = 4;
@@ -130,6 +134,42 @@ extern "C" int qssrStreamLoadOnce(const char* path, size_t args, const void* arg
 extern "C" int qssrStreamKeepLoaded(int, size_t, const void*, uint32_t, const void*, int*) { return 0; }
 extern "C" int32_t qssrStreamNoSleep(uint32_t) { return 0; }
 
+namespace {
+/// Whether every command is one that is known, and whether the frame's exposure is measured by it
+bool read_commands(const qssr_stream::Frame& f, bool& measures) {
+    bool dispatched = false;
+    measures = false;
+    uint32_t at = 0;
+    while (at < f.count) {
+        const uint32_t header = f.words[at], n = qssr_stream::packet_words(header);
+        if (header >> 30 != 3 || n > f.count - at) return false;
+        switch (header >> 8 & 0xffu) {
+        case qssr_stream::kNop: break;
+        case 0x50:   // DMA_DATA
+            if (header != kMeasures || dispatched || measures) return false;
+            measures = true;
+            break;
+        case 0x15:   // DISPATCH_DIRECT
+            dispatched = true;
+            [[fallthrough]];
+        case 0x37:   // WRITE_DATA
+        case 0x46:   // EVENT_WRITE
+        case 0x49:   // RELEASE_MEM
+        case 0x58:   // ACQUIRE_MEM
+        case 0x63:   // LOAD_SH_REG_INDEX
+        case 0x76:   // SET_SH_REG
+        case 0x79:   // SET_UCONFIG_REG
+        case 0x93:   // WAIT_REG_MEM64
+            if (n > qssr_stream::kPieceWords) return false;
+            break;
+        default: return false;
+        }
+        at += n;
+    }
+    return f.count != 0;
+}
+}  // namespace
+
 namespace qssr_stream {
 
 bool make_block(Block& b) {
@@ -168,7 +208,9 @@ int32_t emit(QssrBridge* bridge, const QssrBridgeFrame& f, const Block& b, bool 
     const int32_t rc = qssrBridgeDispatch(bridge, &f, &emitted);
     bridge->cmdWords = own, bridge->psml.dispatch = module_dispatch;
     if (rc != 0) return rc;
-    if (taken_frame.words != b.words || taken_frame.count != emitted || !known(taken_frame)) return ERR_LAYOUT;
+    bool measures;
+    if (taken_frame.words != b.words || taken_frame.count != emitted || !read_commands(taken_frame, measures)) return ERR_LAYOUT;
+    if (measures && !(f.optionFlags & kMeasureOption)) return ERR_LAYOUT;
     // (the frame's constants are the data the block starts with: the parameter has to be seen there)
     if ((b.words[0] >> 8 & 0xffu) != kNop || packet_words(b.words[0]) <= kFlagsWord || (b.words[kFlagsWord] & 1u) != (fresh ? 1u : 0u)) return ERR_LAYOUT;
     // (last, over the bridge's own barrier, which was left out: the driver's two registers)
@@ -180,28 +222,8 @@ int32_t emit(QssrBridge* bridge, const QssrBridgeFrame& f, const Block& b, bool 
 }
 
 bool known(const Frame& f) {
-    uint32_t at = 0;
-    while (at < f.count) {
-        const uint32_t header = f.words[at], n = packet_words(header);
-        if (header >> 30 != 3 || n > f.count - at) return false;
-        switch (header >> 8 & 0xffu) {
-        case kNop: break;
-        case 0x15:   // DISPATCH_DIRECT
-        case 0x37:   // WRITE_DATA
-        case 0x46:   // EVENT_WRITE
-        case 0x49:   // RELEASE_MEM
-        case 0x58:   // ACQUIRE_MEM
-        case 0x63:   // LOAD_SH_REG_INDEX
-        case 0x76:   // SET_SH_REG
-        case 0x79:   // SET_UCONFIG_REG
-        case 0x93:   // WAIT_REG_MEM64
-            if (n > kPieceWords) return false;
-            break;
-        default: return false;
-        }
-        at += n;
-    }
-    return f.count != 0;
+    bool measures;
+    return read_commands(f, measures);
 }
 
 uint32_t append_scratch(uint32_t* words, uint32_t capacity, uint32_t count) {

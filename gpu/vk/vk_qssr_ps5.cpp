@@ -132,7 +132,7 @@ struct Context {
     QssrBridge* bridge = nullptr;
     PssrBridge* pssr = nullptr;
     bool mask_declined = false, mask_logged = false;
-    uint32_t allowed = 2u | 8u;   // (PSSR optional effects still accepted by its module)
+    uint32_t allowed = 2u | 8u;   // (the optional effects its module still accepts)
     uint32_t w = 0, h = 0;
     std::vector<qs::Block> idle;
     int blocks = 0;
@@ -362,7 +362,6 @@ int32_t draw(VkCommandBuffer cmd, const TemporalFrame& f, const char** why) {
     const Options& opt = active_options();
     QssrBridgeImage particle{};
     if (!pro_console()) {
-        q.optionFlags = opt.bits, q.sharpness = opt.sharpness;
         if (f.particle_mask.view && !s.up->mask_declined) {
             const char* reason = "";
             if (shown(f.particle_mask, QSSR_BRIDGE_ROLE_MASK, rw, rh, particle, &reason) == 0) {
@@ -415,22 +414,35 @@ int32_t draw(VkCommandBuffer cmd, const TemporalFrame& f, const char** why) {
         }
         q.optionFlags = used_flags, q.sharpness = used_sharpness;
     } else {
-        rc = qs::emit(s.up->bridge, q, block, f.reset, made);
-        if (q.mask && rc != 0 && rc != qs::ERR_LAYOUT) {
-            // No commands have been recorded. Retry once with a fresh history and no optional mask.
-            logf("vk: QSSR declined the particle mask (%#x), retrying without it", (uint32_t)rc);
-            s.up->mask_declined = true;
-            q.mask = nullptr;
-            q.smallParticleMaskBitMask = 0;
-            rc = qs::emit(s.up->bridge, q, block, true, made);
+        // An effect it will not do is left out, one at a time, and the rest stays: nothing of a refused frame was recorded, so the same frame is asked for again,
+        // without its history. What is left out is only kept when that helps: a frame that fails with none of them has another reason
+        uint32_t allowed = s.up->allowed;
+        for (bool fresh = f.reset;; fresh = true) {
+            q.optionFlags = opt.bits & allowed;
+            q.sharpness = opt.bits & ~allowed & 8u ? 0.0f : opt.sharpness;
+            rc = qs::emit(s.up->bridge, q, block, fresh, made);
+            if (rc == 0) break;
+            if (q.mask) {
+                logf("vk: QSSR declined the particle mask (%#x), retrying without it", (uint32_t)rc);
+                s.up->mask_declined = true;
+                q.mask = nullptr;
+                q.smallParticleMaskBitMask = 0;
+                continue;
+            }
+            if (!q.optionFlags) {
+                s.up->idle.push_back(block);   // (never recorded)
+                return *why = reason(rc), rc;
+            }
+            *why = reason(rc);
+            allowed = next_allowed(opt.bits, q.optionFlags);
         }
-        if (!rc && q.mask && !s.up->mask_logged) {
+        if (allowed != s.up->allowed) {
+            s.up->allowed = allowed;
+            logf("vk: %s: options %u declined (%s), it draws with %u (2: its own exposure, 8: its own sharpening)", backend_name(), opt.bits, *why, q.optionFlags);
+        }
+        if (q.mask && !s.up->mask_logged) {
             s.up->mask_logged = true;
             logf("vk: QSSR accepted the experimental particle mask (%ux%u)", rw, rh);
-        }
-        if (rc != 0) {
-            s.up->idle.push_back(block);   // (never recorded)
-            return *why = reason(rc), rc;
         }
     }
     const Clock::time_point t1 = timed ? Clock::now() : Clock::time_point{};
@@ -475,7 +487,7 @@ bool evaluate(VkCommandBuffer cmd, const TemporalFrame& f) {
         const Options& opt = active_options();
         logf("vk: %s on the chain, in place of FSR 4: %ux%u -> %ux%u, jitter %+.3f %+.3f px of %u phases, near %.3f, far %.1f, options %u, sharpening %.2f",
              backend_name(), f.render_w, f.render_h, f.output.width, f.output.height, f.jitter[0], f.jitter[1], f.jitter_phases, f.near_z,
-             f.far_z, opt.bits, (double)opt.sharpness);
+             f.far_z, opt.bits & s.up->allowed, (double)(opt.bits & s.up->allowed & 8u ? opt.sharpness : 0.0f));
     }
     return true;
 }
