@@ -1435,9 +1435,12 @@ bool headset_title() {
 #endif
 }
 const char* tx_vr_view(int v) { return v ? "First person" : "Third person"; }
+/// The VR turning row: 0 in steps, 1 smoothly, at the Camera speed row's percent of 100 degrees a second
+int vr_turning = 0;
+const char* tx_vr_turning(int v) { return v ? "Smooth" : "In steps"; }
 /// The VR picture row (host/ps5_vr_picture.h), in force while the headset is worn. HOS_HEADSET_PICTURE=<0-3> over it, for a run
 int vr_picture = HOS_VR_PICTURE_DEFAULT;
-bool vr_row(const int* v) { return v == &vr_view || v == &vr_picture; }
+bool vr_row(const int* v) { return v == &vr_view || v == &vr_turning || v == &vr_picture; }
 /// The height of the game's whole picture in this run (HOS_OUTPUT_RES: host/ps5/picture_mode.c), 0: not known
 int whole_height() {
     static const int h = [] { int w = 0, h = 0; const char* e = getenv("HOS_OUTPUT_RES"); return e && sscanf(e, "%dx%d", &w, &h) == 2 ? h : 0; }();
@@ -1727,6 +1730,9 @@ Row rows[] = {
     // (gpu/headset) row_shown
     {TAB_GAMEPLAY, "VR view", &vr_view, 0, 1, 1, tx_vr_view,
      "Where you are in the headset. Third person: behind Link. First person: at Link's own eyes, and the right stick turns you. Cutscenes and menus stay on the large screen.",
+     nullptr, false, true},
+    {TAB_GAMEPLAY, "VR turning", &vr_turning, 0, 1, 1, tx_vr_turning,
+     "How the right stick turns you in first person. In steps: 30 degrees a push. Smooth: as long as you hold it, for playing seated. Camera speed (Controls) sets how fast.",
      nullptr, false, true},
     {TAB_GAMEPLAY, "VR picture", &vr_picture, 0, HOS_VR_PICTURE_N - 1, 1, tx_vr_picture,
      "How the picture for the headset is made, while you wear it. The TV has the Picture mode.", hn_vr_picture, false, true},
@@ -5526,6 +5532,7 @@ int menu_vr_view() {
     static const int forced = [] { const char* e = getenv("HOS_HEADSET_FIRST"); return e && *e ? atoi(e) != 0 : -1; }();
     return forced >= 0 ? forced : vr_view;
 }
+int menu_vr_turning() { return vr_turning ? opts.camera_speed : 0; }
 void menu_vr_view_next() {
     vr_view = !vr_view;
     save();

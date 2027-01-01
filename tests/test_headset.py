@@ -192,11 +192,15 @@ int main() {
     { Walk w; float yaw = 9, a[3] = {5, 1, 5}; assert(!w.step(a, 1000000, &yaw)); a[2] -= .1f; assert(!w.step(a, 1100000, &yaw)); a[2] -= .5f; assert(w.step(a, 1300000, &yaw) && near(yaw, 0));
       a[0] -= .6f; assert(w.step(a, 1600000, &yaw) && near(yaw, 1.5707963f)); a[1] += 1; assert(!w.step(a, 1900000, &yaw)); a[0] += 40; assert(!w.step(a, 2200000, &yaw)); }   // (stands, or was put elsewhere)
     // which way the room is turned: as the game's camera at the start; not after it when it swings; a step for each push of the stick; as the camera again after a gap
-    { Heading h; uint64_t us = 5000000; const float step = .5235988f; const auto go = [&](float camera, float stick, bool lock = false, int n = 1, float by = .5235988f) { while (n--) h.update(camera, us += 16667, stick, lock, by); return h.yaw; };
+    { Heading h; uint64_t us = 5000000; const float step = .5235988f; const auto go = [&](float camera, float stick, bool lock = false, int n = 1, float by = .5235988f, float speed = 2.0943951f) { while (n--) h.update(camera, us += 16667, stick, lock, by, speed); return h.yaw; };
       assert(near(go(1.f, 0), 1.f)); assert(near(go(2.f, 0, false, 60), 1.f));
       assert(near(go(2.f, .9f, false, 30), 1.f - step) && near(go(2.f, .4f, false, 5), 1.f - step) && near(go(2.f, 0), 1.f - step) && near(go(2.f, -.9f), 1.f) && near(go(2.f, 0), 1.f));   // (right is less; held: once)
       us += 600000; assert(near(go(-1.f, .9f), -1.f)); assert(near(go(-1.f, .9f, false, 5), -1.f)); go(-1.f, 0);          // (a load: afresh, and a stick held through it turns nothing)
       const float was = go(-1.f, 0); go(-1.f, 1.f, false, 30, 0.f); assert(h.yaw < was - .9f && h.yaw > was - 1.2f);       // (no steps: as long as it is held, 120 degrees a second)
+      // smoothly, at the speed asked for: a second of it, half a push slower than a whole one, a stick at rest not at all; and no step when steps are chosen with the stick still held
+      for (const float speed : {.8726646f, 2.0943951f}) { h = {}; go(0.f, 0); assert(near(go(0.f, -1.f, false, 60, 0.f, speed), speed, .01f)); go(0.f, 1.f, false, 60, 0.f, speed); assert(near(h.yaw, 0, .01f)); }
+      { h = {}; go(0.f, 0); const float half = go(0.f, -.575f, false, 30, 0.f), rest = go(0.f, .1f, false, 60, 0.f); assert(near(half, .5235988f, .01f) && near(rest, half)); }
+      h = {}; go(0.f, 0); { const float there = go(0.f, .9f, false, 10, 0.f); assert(near(go(0.f, .9f, false, 10), there) && near(go(0.f, 0), there) && near(go(0.f, .9f), there - step)); }
       h = {}; go(3.f, 0); assert(near(go(-3.f, 0, true, 120), -3.f, .02f));                                               // (ZL held: to where the game looks, the short way round)
       h = {}; go(0.f, 0); const float turned = go(3.f, 0, true, 6); assert(turned > 0 && turned <= 2.f * 6 * .0167f + 1e-3f); }   // (and never in a jerk)
     puts("test_headset world: PASS");
@@ -399,6 +403,16 @@ int main(int argc, char**) {
             hos_headset_look(&sx, &sy, 0); assert(sx == 0 && sy == 0);
             hos_headset_link(feet, 1, 0); assert(hos_headset_world(cam, link, m) && std::fabs(m[8] + .5f) < .02f);   // (30 degrees to the right)
             x = .3f, y = 1; hos_headset_stick(&x, &y, 0); assert(x == .3f && y == 1);
+            {   // (turning smoothly: a little at each of the game's pictures, for as long as the stick is held; then in steps again)
+                const auto way = [&] { return std::atan2(m[8], m[10]); }; const auto go = [&](float stick) { sx = stick, sy = 0; hos_headset_look(&sx, &sy, 0); hos_headset_link(feet, 1, 0); assert(hos_headset_world(cam, link, m)); };
+                go(0); const float from = way(); headset::turning(90); float most = 0, last = from;
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < 30; i++) { std::this_thread::sleep_for(10ms); go(-1); most = std::max(most, std::fabs(way() - last)), last = way(); }
+                const float took = std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
+                assert(last > from + .3f && last < from + 1.5707963f * took + .03f && most < .09f);
+                go(0); const float there = way(); headset::turning(0); go(0), go(.9f); assert(std::fabs(there - way() - .5235988f) < .02f);
+                go(0), go(-.9f), go(0);
+            }
             hos_headset_link(feet, 1, 1); assert(hos_headset_world(cam, link, m) && std::fabs(at(0) - 5) < .1f);     // (aiming: the game's own camera, and its stick)
             assert(!headset::own_eyes());   // (and Link is whole again)
             sx = .9f; hos_headset_look(&sx, &sy, 0); assert(sx == .9f);
@@ -626,7 +640,11 @@ def menu():
     assert 'if (vr_worn()) return vr_share();' in between(text, 'int render_value() {', '\n}\n')
     assert 'headset_fps()' in (ROOT / 'host/nn_vi.c').read_text() and 'menu_vr_held()' in present
     assert 'menu_vr_held() < 60' in between((ROOT / 'gpu/headset/world.cpp').read_text(), 'bool between_on() {', '\n}\n')
+    # how the right stick turns the player at Link's eyes: in steps, unless the player chose smoothly; then the Camera speed row has the speed
+    assert re.search(r'\{TAB_GAMEPLAY, "VR turning", &vr_turning, 0, 1, 1, tx_vr_turning,(?:[^{}]|\n)*?,\s+nullptr, false, true\}', table) and 'int vr_turning = 0;' in text
+    assert 'v == &vr_turning' in between(text, 'bool vr_row(const int* v) {', '}\n') and 'return vr_turning ? opts.camera_speed : 0;' in between(text, 'int menu_vr_turning() {', '}\n')
     record = between(present, 'void headset_record(', '\n}\n')
+    assert 'headset::turning(float(menu_vr_turning()));' in record
     assert record.index('menu_vr_tick();') < record.index('if (!o.ok')
     assert record.index('if (headset::view_asked()) menu_vr_view_next();') < record.index('headset::first_person(menu_vr_view() != 0)')
     assert 'vr_view = !vr_view' in between(text, 'void menu_vr_view_next() {', '\n}\n') and 'save();' in between(text, 'void menu_vr_view_next() {', '\n}\n')

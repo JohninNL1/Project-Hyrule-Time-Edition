@@ -38,7 +38,9 @@ bool headset_world_eyes(VkCommandBuffer cmd, const headset::Tracking& now, const
 void headset_world_report();
 /// vk_menu.cpp's: where the player is, 0 behind Link, 1 at his eyes
 int menu_vr_view();
-/// The other one from now on, and at the next start
+/// How the right stick turns the player at his eyes: 0 in steps, else smoothly, so many degrees a second
+int menu_vr_turning();
+/// The other view from now on, and at the next start
 void menu_vr_view_next();
 /// The VR picture row's (host/ps5_vr_picture.h): the game's pictures a second while it is worn; under 60 others are made between them
 int menu_vr_held();

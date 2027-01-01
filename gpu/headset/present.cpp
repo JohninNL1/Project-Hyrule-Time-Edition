@@ -246,6 +246,7 @@ void headset_record(VkCommandBuffer cmd, VkImage shown, uint32_t w, uint32_t h, 
     if (!headset::active()) return headset_world_show(kHeadsetFlat, true);
     if (headset::view_asked()) menu_vr_view_next();
     headset::first_person(menu_vr_view() != 0);
+    headset::turning(float(menu_vr_turning()));
     const int set = headset_world_record(cmd);
     if (set == kHeadsetKeep) return;
     if (set >= 0) return void(o.waiting[index].set = set + 1);   // (its eyes: paint, below)

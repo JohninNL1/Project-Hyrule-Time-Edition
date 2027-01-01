@@ -25,7 +25,10 @@ A change between the two of the same size applies at once. From 1440p to 4K or b
 its size once. With a headset connected at the start that size is the TV's too; without one the TV has its Picture mode's.
 
 **First person:** the settings menu's Gameplay tab has the row VR view (L1 + R1 + touchpad click, also while you play). First person puts you at Link's own eyes, 1.25 m above the
-ground as a child and 1.60 m as an adult. The left stick then walks where you look, and the right stick turns you, 30 degrees a push, and the game's camera behind Link no longer moves you.
+ground as a child and 1.60 m as an adult. The left stick then walks where you look, and the right stick turns you, and the game's camera behind Link no longer moves you.
+**VR turning** (Gameplay tab) is how the right stick turns you there. **In steps**, 30 degrees a push, is for playing on your feet, where you turn round yourself. **Smooth** turns you for
+as long as you hold the stick, and slower when you push it less: for playing seated. The row Camera speed (Controls tab) sets how fast: 120%, as the title comes, is 120 degrees a second.
+
 While you hold ZL (L2) you turn towards what Link faces. When you aim, in cutscenes and in menus it is as in third person.
 
 The world is sharpest where your eyes look: the headset's eye tracking says where that is. It has to be on and set up in the PS5's Settings >
@@ -44,7 +47,7 @@ Accessories > PlayStation VR2. Without it the middle of the view is the sharp pa
 | `HOS_HEADSET_SHARP=<0 to 100>` | How much it is sharpened there (50). 0: not. |
 | `HOS_HEADSET_PICTURE=0` | The VR picture for this run, whatever the row says: `0` to `3`, in the order above. |
 | `HOS_HEADSET_FIRST=1` | First person for this run, whatever the row says; `0`: third person. |
-| `HOS_HEADSET_TURN=<degrees>` | How far a push of the right stick turns you in first person (30). 0: smoothly, as long as you hold it. |
+| `HOS_HEADSET_TURN=<degrees>` | How far a push of the right stick turns you in first person, whatever the VR turning row says. 0: smoothly. |
 | `HOS_HEADSET_SHOTS=<folder>` | With that test: some of the pictures for both eyes, as `eyes_<n>.ppm`. |
 
 ## How it works

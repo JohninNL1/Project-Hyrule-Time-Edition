@@ -78,6 +78,7 @@ struct State {
     std::atomic<Paint> paint{nullptr};
     std::atomic<uint64_t> number{0};
     std::atomic<bool> first{false};      // (first person is asked for)
+    std::atomic<float> smooth{0};        // (turning)
     uint64_t longest = 0;              // (of making a picture, for the log; the headset's thread's)
     std::atomic<uint64_t> first_us{0};   // (when the camera was at Link's eyes last)
     Link link;
@@ -500,6 +501,7 @@ int acquire(Tracking* t) {
 }
 uint64_t next_number() { return ++state().number; }
 void first_person(bool on) { state().first = on; }
+void turning(float smooth) { state().smooth = smooth; }
 bool view_asked() { return state().other_view.exchange(false); }
 bool own_eyes() {
     const State& s = state();
@@ -546,8 +548,9 @@ extern "C" int hos_headset_world(const float eye[3], const float at[3], float vi
     s.camera_yaw = std::atan2(eye[0] - at[0], eye[2] - at[2]);
     const bool first = s.first && s.link.at_us && x.at_us - s.link.at_us < 300000 && !s.link.aims;
     if (first) {
-        static const float step = [] { const char* e = getenv("HOS_HEADSET_TURN"); return (e && *e ? float(atof(e)) : 30.f) * .017453293f; }();
-        s.heading.update(s.camera_yaw, x.at_us, s.stick, s.held, step);
+        static const float forced = [] { const char* e = getenv("HOS_HEADSET_TURN"); return e && *e ? float(atof(e)) : -1.f; }();
+        const float smooth = s.smooth, step = forced >= 0 ? forced : smooth > 0 ? 0.f : 30.f;
+        s.heading.update(s.camera_yaw, x.at_us, s.stick, s.held, step * .017453293f, (smooth > 0 ? smooth : 120.f) * .017453293f);
         first_person(s.link, s.heading.yaw, own_eye, own_at), eye = own_eye, at = own_at;
     }
     if (!world_view(eye, at, x.t, x.view)) return 0;

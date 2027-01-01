@@ -95,12 +95,12 @@ struct Walk {
 };
 /// Which way the player's room is turned in the world, to the left is more. The game's camera swings round behind Link as he walks, which nobody's head
 /// should do: it gives the direction at the start and after a gap (a cutscene, a load). Then the right stick turns it, a step for each push or
-/// (step 0) as long as it is held; and while ZL is held it goes to where the game's camera looks, past Link at what he faces
+/// (step 0) as long as it is held, `speed` a second with the whole stick; and while ZL is held it goes to where the game's camera looks, past Link at what he faces
 struct Heading {
     float yaw = 0;
     uint64_t at_us = 0;
     bool pushed = false;
-    void update(float camera_yaw, uint64_t now_us, float stick, bool lock, float step) {
+    void update(float camera_yaw, uint64_t now_us, float stick, bool lock, float step, float speed) {
         const bool gap = !at_us || now_us < at_us || now_us - at_us > 500000;
         const float dt = gap ? 0.f : std::min(float(now_us - at_us) * 1e-6f, .05f), push = std::fabs(stick);
         at_us = now_us;
@@ -112,8 +112,9 @@ struct Heading {
         if (step > 0) {
             if (!pushed && push > .6f) yaw -= std::copysign(step, stick), pushed = true;
             else if (push < .3f) pushed = false;
-        } else if (push > .15f) {
-            yaw -= std::copysign((push - .15f) / .85f * 2.0943951f * dt, stick);
+        } else {
+            if (push > .15f) yaw -= std::copysign((push - .15f) / .85f * speed * dt, stick);
+            pushed = push > .3f;   // (steps chosen with the stick still held: none for that push)
         }
         yaw = std::remainder(yaw, 6.2831853f);
     }
