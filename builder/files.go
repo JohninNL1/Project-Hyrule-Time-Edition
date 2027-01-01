@@ -169,8 +169,10 @@ func size(bytes int64) string {
 
 // what a whole title has, at the least
 var wanted = []string{"eboot.bin", "image.bin", "hyrule_shaders.bin", "hyrule_env.txt", "hyrule_options.ini", "sce_sys/param.json", "sce_sys/icon0.png",
-	"sce_module/libc.prx", "loading/logo.rgba", "prepared/completion.json", "prepared/hyrule_programs.zst.bin", "prepared/hyrule_driver.pack",
-	"prepared/hyrule_start_list.bin"}
+	"sce_module/libc.prx", "loading/logo.rgba", "prepared/completion.json", "prepared/hyrule_start_list.bin", "prepared/records.manifest",
+	"prepared/programs.manifest", "prepared/hyrule_programs.zst.bin", "prepared/hyrule_programs.zst.idx", "prepared/hyrule_programs.meta.bin",
+	"prepared/hyrule_programs.meta.idx", "prepared/hyrule_programs.records.sha256", "prepared/driver.manifest", "prepared/hyrule_driver.pack",
+	"prepared/hyrule_driver.pack.idx", "prepared/hyrule_driver.records.sha256"}
 
 func checkTitle(folder string, qssr bool) error {
 	names := wanted

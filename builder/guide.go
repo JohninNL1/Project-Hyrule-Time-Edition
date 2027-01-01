@@ -35,6 +35,8 @@ func guideText(place string, qssr bool) string {
      To:           /data/homebrew/` + titleID + `/
 
    With an FTP program or a USB drive, as your homebrew setup does it. About 43 GB must be free on the PS5.
+   Every file has to come along, also the small ones that end in .sha256 and .txt. If one was left out, the game
+   says which one when it starts: copy that file again. The shaders do not have to be made again.
    When it is right, these files are on the PS5:
 
      /data/homebrew/` + titleID + `/eboot.bin

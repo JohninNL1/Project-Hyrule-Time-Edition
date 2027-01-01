@@ -5,6 +5,8 @@ You need your own built `PPSA93339` title folder, the same version 1.1.1 NUP use
 1. Close the title. Your saves and settings are not in the title folder, so replacing its files does not touch them. [Where they are](#where-settings-saves-and-caches-persist)
 2. Nothing has to be chosen in the files: the picture is a setting in the game. [Picture modes](configuration.md#picture-modes)
 3. Transfer the complete `PPSA93339` folder, including its `sce_module/` and `sce_sys/` subdirectories, to `/data/homebrew/PPSA93339` or to an external path that your launcher is configured to launch. Use the IP and FTP port shown by your own console if transferring by FTP. A build with `--framegen lossless` also needs `lossless.spvpack` in the title folder.
+
+   Every file has to come along, also the small ones that end in `.sha256` and `.txt`. When the prepared shaders are refused at the start and a file they need is not there, the screen names it: copy that file again, the shaders do not have to be made again. With a folder install you can replace a single file at any time while the game is closed.
 4. Copy your game to the title folder as `oot.nup`, use an existing NUP at one of the default paths below, or configure a custom location.
 5. Open *Project Hyrule: Time Edition* from the home screen or launch `PPSA93339` in your homebrew launcher. The native loading view validates the prepared cache and continues into the game in the same launch. A cache error requires a corrected PC-built package; the console does not generate a replacement. [First launch and caches](startup-and-cache.md)
 

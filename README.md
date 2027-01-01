@@ -48,7 +48,7 @@ The builder asks its questions at the start. After that you can leave the comput
 The builder says this at the end too, with the right folders of your computer in it, and writes it to `HOW TO INSTALL.txt`.
 
 1. **Add your game file.** Copy your `.nup` into the finished folder `PPSA93339`, and name it exactly **`oot.nup`**. The title reads the game from this file on the PS5, so it does not start without it.
-2. **Copy the whole folder** `PPSA93339` to **`/data/homebrew/PPSA93339/`** on your PS5. About 43 GB must be free there.
+2. **Copy the whole folder** `PPSA93339` to **`/data/homebrew/PPSA93339/`** on your PS5. About 43 GB must be free there. Every file has to come along, also the small `.sha256` and `.txt` files. If one was left out, the game names it when it starts, and you only have to copy that file.
 3. **Start "Project Hyrule: Time Edition"** from the home screen or your homebrew launcher.
 
 ```

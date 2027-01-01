@@ -45,6 +45,7 @@ static_assert(mkwvk::kQueueGraphics == VK_QUEUE_GRAPHICS_BIT && mkwvk::kQueueCom
 #ifdef __PROSPERO__
 #include "startup_loading.h"
 #include "vk_qssr_ps5.h"
+#include "../package_files.h"   // (what a copy to the PS5 left out)
 extern "C" void hos_ps5_exit(int code);                // (host/ps5/win32_ps5.c: the title leaves through the shell)
 extern "C" void hos_ps5_klog_terminal(const char* fmt, ...);
 extern "C" void (*hos_ps5_before_exit)(void);          // (host/ps5/win32_ps5.c: the memory guard calls it before it does)
@@ -1434,8 +1435,12 @@ bool started_up() {
     if (!prepared_program_bank_admit(&why) || !prepared_driver_cache_admit(&why)) {
         logf("vk: prepared shader package rejected: %s. Rebuild the prepared package on PC; no console conversion is available.",
              why.c_str());
+        // (a copy that left files out is the likelier reason, and needs no new package: say which)
+        const std::vector<std::string> missing = hyrule::missing_package_files(game_folder_path());
+        for (const std::string& name : missing) logf("vk: not in the title's folder: %s", name.c_str());
         if (!dev.offscreen) {
-            startup_loading_error("Prepared shaders are missing or incompatible. Rebuild this package on PC.");
+            startup_loading_error(missing.empty() ? "Prepared shaders are incompatible with this program. Rebuild this package on PC."
+                                                  : hyrule::missing_files_text(missing).c_str());
             startup_loading_stop();
         }
         return false;
