@@ -450,6 +450,12 @@ int main(int argc, char**) {
             holds(1, PSVR2_BTN_GRIP, .2f, -.08f, .12f); assert(play(0x408, 0x11, [] { return hos_headset_put_away() == 1; })); assert(!hos_headset_put_away());
             holds(1, 0, .25f, -.5f, -.3f), holds(0, PSVR2_BTN_GRIP, -.25f, -.5f, -.3f); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL2 && p.l2 == 1; }));
             headset::hands(false, false); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL1 && p.l2 == 0; })); headset::hands(true, false);   // (gestures off: a pad)
+            // the ocarina waits for its notes: L1 and R1 are two of them, whatever a hand does
+            const auto a_while = [&](uint32_t drawn) { for (int i = 0; i < 20; i++) play(0, drawn, [] { return true; }), std::this_thread::sleep_for(4ms); };
+            constexpr uint32_t notes = 1u << 31;
+            holds(0, 0, -.25f, -.5f, -.3f); a_while(notes); assert(play(0, notes, [&] { return !p.buttons; }));
+            holds(0, PSVR2_BTN_GRIP, -.25f, -.5f, -.3f); assert(play(0, notes, [&] { return p.buttons == headset::kPadL1 && p.l2 == 0; })); holds(1, PSVR2_BTN_GRIP, .25f, -.5f, -.3f); assert(play(0, notes, [&] { return p.buttons == (headset::kPadL1 | headset::kPadR1); }));
+            holds(0, 0, -.25f, -.5f, -.3f), holds(1, 0, .25f, -.5f, -.3f); a_while(notes), a_while(0); assert(play(0, 0, [&] { return !p.buttons; }));
             holds(0, 0, -.25f, -.5f, -.3f); { std::lock_guard g(sense_lock); sense[0].stick[1] = 1; } headset::hands(true, true); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadUp; })); headset::hands(true, false);
             // the game's rumble is felt in both hands, and ends; and the held Options button puts the picture in front again
             hos_headset_rumble(.5f); assert(soon([] { return shaken[0] == .5f && shaken[1] == .5f; })); hos_headset_rumble(0); assert(soon([] { return shaken[0] == 0 && shaken[1] == 0; }));

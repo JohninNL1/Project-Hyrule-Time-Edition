@@ -30,10 +30,12 @@ inline Pose grip_of(const Pose& p) {
             {q[0] * kGripHalfCos + q[3] * kGripHalfSin, q[1] * kGripHalfCos + q[2] * kGripHalfSin, q[2] * kGripHalfCos - q[1] * kGripHalfSin, q[3] * kGripHalfCos - q[0] * kGripHalfSin}};
 }
 /// What the game does: whether the player is in its world, what Link does there (state: the game's own word), and whether our own settings menu is open
-struct Doing { bool playing = false, aims = false, carries = false, menu = false, gestures = true; uint32_t state = 0, drawn = 0; };
+/// notes: the ocarina waits for its five notes, which are L1, R1, Cross, Square and Triangle: the controllers are a pad then
+struct Doing { bool playing = false, aims = false, carries = false, menu = false, gestures = true, notes = false; uint32_t state = 0, drawn = 0; };
+inline constexpr uint32_t kNotes = 1u << 31;   // (said with what he has drawn: host/headset_hooks.h HEADSET_NOTES)
 inline Doing doing_of(uint32_t state, uint32_t drawn) {
     Doing d;
-    d.carries = (state & 0x6000000u) == 0x6000000u, d.aims = (state & 0x2000000u) && !d.carries, d.state = state, d.drawn = drawn;
+    d.carries = (state & 0x6000000u) == 0x6000000u, d.aims = (state & 0x2000000u) && !d.carries, d.state = state, d.drawn = drawn & ~kNotes, d.notes = drawn & kNotes;
     return d;
 }
 /// What the pad is then. accel in g and gyro in radians a second, both in a pad's axes; feel: how much each hand is to shake now; put_away: once
@@ -88,9 +90,9 @@ private:
     } side_[2];
     enum class Click { None, Wait, Items, Quick, Both, Over } click_ = Click::None;
     uint32_t down_[2]{}, pressed_[2]{}, kept_[2]{}, silent_ = 0;
-    uint64_t before_ = 0, tapped_[2]{}, small_until_[2]{}, both_until_ = 0, clicked_ = 0, pushed_ = 0, arrow_from_ = 0, struck_ = 0, strike_until_ = 0, act_from_ = 0, act_until_ = 0, push_until_ = 0;
+    uint64_t before_ = 0, tapped_[2]{}, small_until_[2]{}, both_until_ = 0, clicked_ = 0, pushed_ = 0, arrow_from_ = 0, sprint_until_ = 0, struck_ = 0, strike_until_ = 0, act_from_ = 0, act_until_ = 0, push_until_ = 0;
     float step_ = 0, fwd_[2]{0, -1}, push_[2]{}, aimed_[4]{}, rate_[3]{};
-    bool playing_ = false, latched_ = false, chose_ = false, arrows_ = false, armed_ = false, aiming_ = false;
+    bool playing_ = false, latched_ = false, chose_ = false, walks_ = false, arrows_ = false, armed_ = false, aiming_ = false;
     uint32_t arrow_ = 0, way_ = 0;
     int sword_ = 1;
 
@@ -117,9 +119,11 @@ private:
     }
     void close(bool held) { click_ = held ? Click::Over : Click::None, latched_ = chose_ = arrows_ = false; }
     /// The sticks' clicks. In play the left one is the row of items (the game's R, turned with the left stick) and the right one the quick menu (its L, pointed
-    /// at with the right stick): while it is held, or after a short click until the choice is made. Both together are L3 and R3
+    /// at with the right stick): while it is held, or after a short click until the choice is made. Both together are L3 and R3. The left one clicked while Link
+    /// walks is L3 by itself, the DualSense's sprint: the row would take that stick from him
     void clicks(const Hand (&h)[2], const Doing& d, uint64_t now, HandsPad& o) {
         const bool l = down_[0] & kStick, r = down_[1] & kStick;
+        if (d.playing && now < sprint_until_) o.buttons |= kPadL3;
         if (click_ == Click::None) {
             if (d.menu) {   // (it has no stick: the arrows)
                 const float x = o.left[0], y = o.left[1];
@@ -133,6 +137,7 @@ private:
             }
             if (!((pressed_[0] | pressed_[1]) & kStick)) return;
             click_ = Click::Wait, clicked_ = now, first_ = (pressed_[0] & kStick) ? 0 : 1;
+            walks_ = !first_ && std::max(std::fabs(o.left[0]), std::fabs(o.left[1])) > .5f;
         }
         const bool own = first_ ? r : l, other = first_ ? l : r;
         if (click_ != Click::Over && click_ != Click::Both && own && other) close(false), click_ = Click::Both;
@@ -146,7 +151,8 @@ private:
             return;
         }
         if (click_ == Click::Wait) {
-            if (own && now - clicked_ < 70000) return;   // (the other one may be on its way)
+            if (own && now - clicked_ < (walks_ ? 250000u : 70000u)) return;   // (the other one may be on its way; or it is let go in time)
+            if (walks_ && !own) return sprint_until_ = now + 100000, close(false);
             click_ = first_ ? Click::Quick : Click::Items, pushed_ = now;
         }
         const float* stick = first_ ? o.right : o.left;

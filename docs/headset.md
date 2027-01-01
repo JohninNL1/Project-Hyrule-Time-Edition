@@ -43,7 +43,8 @@ the game shows on the screen is right. Only these are different while you play:
 | **L1 or R1 of the other hand**, held | The shield. L2 does it too, as on the DualSense. |
 | **L1 or R1 low or in front of you**, nothing drawn | Takes what is there: picks up, opens, talks (Cross). Let go to put it down, or let go while the hand moves to throw it that way. |
 | **Aim with R2** | Point the right controller: it turns the aim as a DualSense's motion does, if Motion controls is on. |
-| **L3**, held, or clicked once | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
+| **L3**, clicked while you walk | Sprint, on and off, as on the DualSense. |
+| **L3**, held, or clicked once standing still | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
 | **R3**, held, or clicked once | The quick item menu (the DualSense's L1): point with the right stick. |
 | **L3 held, right stick up or down** | Up: the mask or the Lens of Truth. Down: the boots (the DualSense's two arrows). |
 | **Options**, **Create** | Pause, and the map. Both together: this program's settings. Held for a second: where you look now is straight ahead. |
@@ -56,7 +57,8 @@ controllers lying for ten seconds, or switch them off, and Link has his own arms
 The log tells what your hands did, for when something feels wrong: where a hand was as L1 or R1 closed and what came of it, how fast a strike was, and for how long the
 cameras did not see a hand.
 
-L3 is not the sprint there: hold Cross while you run. In the game's menus, its texts and cutscenes L1, R1, L3 and R3 are the DualSense's again, and in this
+Cross is all it is on the DualSense: it talks, opens, picks up, throws and rolls, by what is beside you. In the game's menus, its texts and
+cutscenes, and while the ocarina waits for its notes, L1, R1, L3 and R3 are the DualSense's again, and in this
 program's settings the left stick moves through the rows. **VR gestures** (Gameplay tab) off: L1 and R1 are buttons only, as on a DualSense, and your hands do nothing by themselves.
 
 The world is sharpest where your eyes look: the headset's eye tracking says where that is. It has to be on and set up in the PS5's Settings >

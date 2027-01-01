@@ -277,7 +277,7 @@ void read_hands(State& s, const Centre& centre, bool good, const Tracking& t, ui
     const uint64_t doing = s.doing, said = s.doing_us, drawn = s.world_us;
     Doing d = doing_of(uint32_t(doing), uint32_t(doing >> 32));
     d.menu = s.menu, d.gestures = s.gestures;
-    d.playing = !d.menu && said && drawn && now - std::min(now, said) < 300000 && now - std::min(now, drawn) < 300000;   // (not in the game's menus, texts on the large screen and cutscenes)
+    d.playing = !d.menu && !d.notes && said && drawn && now - std::min(now, said) < 300000 && now - std::min(now, drawn) < 300000;   // (not in the game's menus, texts on the large screen and cutscenes)
     const HandsPad p = s.hands.update(h, s.hands_head, d, now);
     static Diary diary[2];
     for (int i = 0; i < 2; i++) diary[i].tell(i ? "right" : "left", h[i], sight[i], s.hands.seen(i), d, p, i == 1, now);
@@ -660,7 +660,7 @@ extern "C" int hos_headset_world(const float eye[3], const float at[3], float vi
     s.first_us = first ? x.at_us : 0;
     x.arms = first && arms_wanted() && (s.drawn_hands[0].there || s.drawn_hands[1].there);
     if (x.arms) {
-        x.stance = stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), x.sword = s.sword, x.drawn = uint32_t(s.doing >> 32);
+        x.stance = stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), x.sword = s.sword, x.drawn = doing_of(0, uint32_t(s.doing >> 32)).drawn;
         std::copy(s.link.place, s.link.place + 3, x.feet), s.arms_us = x.at_us;
     }
     std::copy(x.view, x.view + 12, view);

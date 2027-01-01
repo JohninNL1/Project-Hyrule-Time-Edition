@@ -65,6 +65,12 @@ static void items() {   // the left stick's click: the row of items (the game's 
     s.tap(L, kStick), s.wait(.2f), s.press(R, kA), s.wait(.2f); assert(s.only(0)); s.let_go(R, kA), s.wait(.1f); assert(s.rises.size() == 1); s.forget();
     s.tap(L, kStick); for (int i = 0; i < 3; i++) s.h[L].stick[0] = 1, s.wait(.15f), s.h[L].stick[0] = 0, s.wait(.6f); assert(s.only(kPadR1) && s.rises[kPadR1] == 1); s.wait(.6f); assert(s.only(0)); s.forget();
     s.tap(L, kStick), s.wait(5.5f); assert(s.only(0)); s.forget();   // (and not for ever)
+    // clicked while Link walks it is the DualSense's L3, his sprint, once and without the row; held it is the row then too, and both sticks are both
+    s.h[L].stick[1] = 1, s.wait(.2f), s.tap(L, kStick), s.wait(.4f); assert(s.rises[kPadL3] == 1 && s.rises.size() == 1 && s.only(0) && s.out.left[1] == 1); s.tap(L, kStick), s.wait(.4f); assert(s.rises[kPadL3] == 2 && s.rises.size() == 1); s.forget();
+    s.press(L, kStick), s.wait(.17f), s.let_go(L, kStick), s.wait(.3f); assert(s.only(0) && s.rises[kPadL3] == 1 && s.rises.size() == 1); s.forget();   // (a slow click is one)
+    s.press(L, kStick), s.wait(.5f); assert(s.only(kPadR1)); s.let_go(L, kStick), s.wait(.3f); assert(s.only(0) && s.rises[kPadR1] == 1 && s.rises.size() == 1); s.forget();
+    s.press(L, kStick), s.step(2), s.press(R, kStick), s.wait(.4f); assert(s.only(kPadL3 | kPadR3)); s.let_go(L, kStick), s.step(), s.let_go(R, kStick), s.wait(.3f); assert(s.only(0) && !s.rises.count(kPadR1) && s.rises[kPadL3] == 1); s.forget();
+    s.tap(R, kStick), s.wait(.5f); assert(s.only(kPadL1) && s.rises.size() == 1); s.tap(R, kStick), s.wait(.3f); assert(s.only(0) && s.rises[kPadL1] == 1); s.h[L].stick[1] = 0, s.wait(.2f); s.forget();   // (the right one opens the quick menu while he walks)
     s.press(R, kStick), s.h[R].stick[1] = 1, s.wait(.3f); assert(s.only(kPadL1) && s.out.right[1] == 1); s.h[R].stick[1] = 0, s.let_go(R, kStick), s.step(2); assert(s.only(0)); s.forget();
     // the game stands still while it is open: that is no end of it
     s.press(L, kStick), s.wait(.2f), s.d.playing = false, s.wait(.3f); assert(s.only(kPadR1)); s.let_go(L, kStick), s.step(2); assert(s.only(0)); s.d.playing = true, s.wait(.2f); s.forget();
@@ -247,6 +253,9 @@ def main():
     assert poll.index('hos_headset_hands(') < poll.index('scePadRead(') < poll.index('pad_add_hands(') < poll.index('(void)pad_player(0, pad);')
     main_c = between((ROOT / 'host/hos_main.c').read_text(), 'void hos_oot_lift_player(Ctx *c, uint64_t actor) {', '\n}\n')
     assert main_c.index('headset_link(') < main_c.index('headset_doing(') < main_c.index('if (headset_put_away()) oot_gear_put_away(c, actor);')
+    # the ocarina waits for its notes, two of which are L1 and R1: said with what he has drawn, by the same bit on both sides
+    assert 'headset_doing(state, oot_gear_drawn(c, components) | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));' in main_c
+    assert '#define HEADSET_NOTES 0x80000000u' in (ROOT / 'host/headset_hooks.h').read_text() and 'kNotes = 1u << 31' in (ROOT / 'gpu/headset/hands.h').read_text()
     cxx = shutil.which('clang++') or shutil.which('g++')
     with tempfile.TemporaryDirectory() as d:
         s = Path(d) / 't.cpp'; s.write_text(CODE); exe = Path(d) / 't'

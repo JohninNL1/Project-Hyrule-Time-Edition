@@ -1783,7 +1783,8 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
         oot_gamedata_bool(c, 0xcea220d3u, &child);   /* Sequence_IsChildhood */
         const uint32_t state = recomp_load32(c, movement - 0x1d50 + 0x1f60);
         headset_link(place, child, (state & 0x2000000u) != 0);
-        headset_doing(state, oot_gear_drawn(c, components));   /* (the Sense controllers' gestures: gpu/headset/hands.h) */
+        extern volatile int hos_oc_wait;   /* (host/nn_hid.c: 1 while the ocarina waits for a note button) */
+        headset_doing(state, oot_gear_drawn(c, components) | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));   /* (the Sense controllers' gestures: gpu/headset/hands.h) */
         if (headset_put_away()) oot_gear_put_away(c, actor);
     }
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
