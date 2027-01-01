@@ -88,4 +88,18 @@ int main() {
         s.ceiling = 12, s.floor = 9, s.active = false;
         CHECK(c.update(s) == 0);
     }
+    {   // Adaptive 4K starts at 1080p, even with frame generation targeting 40 drawn frames.
+        Controller c;
+        c.now = 6, c.last_ceiling = 8;
+        Sample s;
+        s.draws = 2000, s.active = s.apart = true, s.floor = 4, s.ceiling = 8, s.target_fps = 40;
+        s.fps = 32, s.gpu_ms = 24;
+        for (int i = 0; i < 12; ++i) CHECK(c.update(s) == 6);
+        s.fps = 25, s.gpu_ms = 40;
+        for (int i = 0; i < 12; ++i) CHECK(c.update(s) >= 4);
+        CHECK(c.now == 4);
+        s.fps = 40, s.gpu_ms = 8;
+        for (int i = 0; i < 50; ++i) CHECK(c.update(s) <= 8);
+        CHECK(c.now == 8);
+    }
 }

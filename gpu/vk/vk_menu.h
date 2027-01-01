@@ -163,6 +163,7 @@ bool scene_tonemap_on();
 bool resolution_auto();       // (the game's dynamic resolution: Resolution Auto)
 int resolution_scale();       // (the fixed path's scale in 1/10000: the Resolution row's, as a twelfth of the output)
 double menu_fps_target_ms();  // (the FPS counter's target frame time: the cap, or the display's; 0 for none)
+int adaptive_target_fps();    // 0 outside adaptive 4K TV play. Counts rendered frames only.
 int resolution_ceiling();     // (that row in twelfths, whatever RX_VK_DRS made of it; 0: Auto or Native)
 void menu_option_set(int id, int value);   // (from the game's side: 7 the mouse's sensitivity, the - and = keys)
 int menu_setting(int index, MkwVkSetting* out);   // (the control bridge, host/control.c: the rows with a value)

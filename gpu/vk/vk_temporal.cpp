@@ -44,6 +44,7 @@
 #include "framegen_camera.h"
 #include "vk_temporal.h"
 #include "vk_qssr_ps5.h"
+#include "vk_reactive.h"
 
 #include <algorithm>
 #include <atomic>
@@ -635,8 +636,8 @@ bool make_pipelines() {
     if (s.prep && s.prep_hdr && s.out && s.out_hdr && s.point && s.linear) return true;
     if (!dev.push_descriptor || !vkCmdPushDescriptorSetKHR) return false;
     const VkDescriptorType S = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, I = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    const VkDescriptorType prep_types[5] = {S, S, I, I, I}, out_types[2] = {S, I};
-    if (!s.prep && !make_pipeline(BUILTIN_SPV_ARGS(DLSS_PREP_COMP_SPV), prep_types, 5, 84, s.prep_set, s.prep_layout, s.prep))
+    const VkDescriptorType prep_types[6] = {S, S, I, I, I, I}, out_types[2] = {S, I};
+    if (!s.prep && !make_pipeline(BUILTIN_SPV_ARGS(DLSS_PREP_COMP_SPV), prep_types, 6, 84, s.prep_set, s.prep_layout, s.prep))
         return false;
     // (the HDR ones, for an engine that takes HDR colour. dlss_prep.comp squares the square-root encoded scene into linear
     // light (kSquare, its constant 1), what an HDR feature and its auto exposure are made for, and its ceiling (kColorMax,
@@ -651,7 +652,7 @@ bool make_pipelines() {
     static const VkSpecializationMapEntry out_hdr_entry{0, 0, sizeof(VkBool32)};
     static const VkSpecializationInfo out_hdr_spec{1, &out_hdr_entry, sizeof out_hdr_square, &out_hdr_square};
     static_assert(sizeof(PrepSpec) == sizeof(float) + sizeof(VkBool32), "dlss_prep.comp's constants, packed");
-    if (!s.prep_hdr && !make_pipeline(BUILTIN_SPV_ARGS(DLSS_PREP_COMP_SPV), prep_types, 5, 84, s.prep_hdr_set,
+    if (!s.prep_hdr && !make_pipeline(BUILTIN_SPV_ARGS(DLSS_PREP_COMP_SPV), prep_types, 6, 84, s.prep_hdr_set,
                                       s.prep_hdr_layout, s.prep_hdr, &prep_hdr_spec))
         return false;
     if (!s.out && !make_pipeline(BUILTIN_SPV_ARGS(DLSS_OUT_COMP_SPV), out_types, 2, 8, s.out_set, s.out_layout, s.out))
@@ -2181,7 +2182,7 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     if (!motion) reset = true;   // (without a valid reprojection, prior history has no mapping to this camera)
     pc.jitter[0] = cam.jitter[0], pc.jitter[1] = cam.jitter[1];
     pc.size[0] = (int32_t)rw, pc.size[1] = (int32_t)rh;
-    pc.flags = (motion ? 1 : 0) | (show_motion ? 2 : 0) | (fsr_flip ? 8 : 0);
+    pc.flags = (motion ? 1 : 0) | (show_motion ? 2 : 0) | (fsr_flip ? 8 : 0) | (fi_depth ? 16 : 0);
     // (an engine made for HDR colour, as prepare made it this frame: the game's native HDR goes past 1, and the LDR pass's
     // clamp cut every highlight at the paper white, a flat picture. It is given linear light and gives it back: the HDR pair)
     const bool hdr = engine.e->hdr && engine.e->hdr();
@@ -2192,32 +2193,28 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     const VkPipelineLayout prep_layout = hdr ? s.prep_hdr_layout : s.prep_layout;
     const VkPipelineLayout out_layout = rgba ? s.out_rgba_layout : hdr ? s.out_hdr_layout : s.out_layout;
 
-    const auto prep = [&](const Image& depth_out) {
-        const VkDescriptorImageInfo info[5] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
+    const auto prep = [&] {
+        // Binding 5 must be valid even when bit 4 is clear. Only binding 3 writes in that case.
+        const VkDescriptorImageInfo info[6] = {{s.point, in_view, VK_IMAGE_LAYOUT_GENERAL},
                                                {s.point, dview, VK_IMAGE_LAYOUT_GENERAL},
                                                {VK_NULL_HANDLE, s.color.view, VK_IMAGE_LAYOUT_GENERAL},
-                                               {VK_NULL_HANDLE, depth_out.view, VK_IMAGE_LAYOUT_GENERAL},
-                                               {VK_NULL_HANDLE, s.motion.view, VK_IMAGE_LAYOUT_GENERAL}};
-        VkWriteDescriptorSet w[5]{};
-        for (uint32_t i = 0; i < 5; i++) {
+                                               {VK_NULL_HANDLE, s.depth.view, VK_IMAGE_LAYOUT_GENERAL},
+                                               {VK_NULL_HANDLE, s.motion.view, VK_IMAGE_LAYOUT_GENERAL},
+                                               {VK_NULL_HANDLE, fi_depth ? s.fi_depth.view : s.depth.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet w[6]{};
+        for (uint32_t i = 0; i < 6; i++) {
             w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w[i].dstBinding = i, w[i].descriptorCount = 1, w[i].pImageInfo = &info[i];
             w[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         }
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, prep_pipe);
-        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, prep_layout, 0, 5, w);
+        vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, prep_layout, 0, 6, w);
         vkCmdPushConstants(cmd, prep_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         vkCmdDispatch(cmd, (rw + 7) / 8, (rh + 7) / 8, 1);
     };
     full_barrier(cmd);   // (the scene's colour and depth, written before)
     checkpoint_mark(cmd, key, 'p');
-    if (fi_depth) {   // (first: the colour and the motion it writes too are written again, the same, below)
-        pc.flags |= 8;
-        prep(s.fi_depth);
-        pc.flags &= ~8;
-        full_barrier(cmd);
-    }
-    prep(s.depth);
+    prep();
     full_barrier(cmd);
     // (what moves by itself: the skinned draws drawn again over the camera's motion, with their own)
     const int actors = actor_motion(cmd, cam, projection, previous, rw, rh, dview, motion);
@@ -2256,7 +2253,7 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
     }
     if (show_motion && actors) {   // (RX_VK_DLSS_DEBUG=motion: the motion as it is now, the actors' in it)
         pc.flags = 4;
-        prep(s.depth);
+        prep();
         full_barrier(cmd);
     }
     TemporalFrame f;
@@ -2273,6 +2270,12 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
         s.told_camera = true;
         logf("vk: upscaler: the scene's camera: near %.3f, far %.1f, vertical field of view %.1f degrees", cam.near_z,
              cam.far_z, cam.fov_y * 57.29578f);
+    }
+    const bool base_native = by_qssr && qssr_base();
+    if (base_native && reactive::wanted()) {
+        reactive::Mask mask;
+        if (reactive::mask(cmd, rw, rh, iw, ih, f.color.view, mask))
+            f.particle_mask = {mask.image, mask.view, mask.format, mask.image_width, mask.image_height};
     }
     checkpoint_mark(cmd, key, 'e');   // (Longshot #2293: in a device-lost report these passes read as the draw before them)
     if (!engine.e->evaluate(cmd, f)) {
@@ -2298,7 +2301,9 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
         // (2026-11-23, up_sharpen: the plain picture, sharpened first when RX_VK_UP_SHARPEN asks and its pipeline is made)
         static const float gain = getenv("RX_VK_UP_SHARPEN_GAIN") ? (float)atof(getenv("RX_VK_UP_SHARPEN_GAIN")) : 2.0f;
         static const float over = getenv("RX_VK_UP_SHARPEN_OVER") ? (float)atof(getenv("RX_VK_UP_SHARPEN_OVER")) : 0.5f;
-        const int pct = up_sharpen_pct();
+        // The native slider owns sharpening, including 0%. Suppress the window pass too.
+        if (base_native) up_sharpened_at.store(texture_frame_no() + 1, std::memory_order_relaxed);
+        const int pct = base_native ? 0 : up_sharpen_pct();
         if (!rgba && (!hdr || ur::is_fsr4(mode)) && pct > 0 && make_sharp_pipeline(hdr)) {   // (FSR 4's linear picture too, by its square root)
             const struct { int32_t size[2]; float sharp, over; } spc{{(int32_t)ow, (int32_t)oh}, pct / 100.0f * gain,
                                                                        pct / 100.0f * over};

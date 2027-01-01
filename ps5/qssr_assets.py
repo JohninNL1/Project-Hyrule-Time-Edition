@@ -9,9 +9,9 @@ import subprocess
 import sys
 import tempfile
 
-# The shared bridge (third_party/qssr), API v1: the source the console probe ran. A changed bridge is compiled in only with its new hashes here.
-BRIDGE_SHA256 = {"qssr_vulkan_bridge.cpp": "e5fde47a75a05194c1969790bf2dae517199e0943f904df977d9703157d71a20",
-                 "qssr_vulkan_bridge.h": "a7e810fb4a1f82b22c359bc6d7b73dc982282fe5a72f52a289b45f86202287a0"}
+# The shared bridge (third_party/qssr), API v1: with Hyrule's optional particle mask. A changed bridge is compiled in only with its new hashes here.
+BRIDGE_SHA256 = {"qssr_vulkan_bridge.cpp": "b603ba73129ce80adfc6504fed5cdf3ca7de548bc25bcdab2919d798b684d3d5",
+                 "qssr_vulkan_bridge.h": "6713ec9af383580ca985dcafd511a008352884e4c0583b0eb4ee5442a5673b3a"}
 # The functions the bridge calls, by the module's own names for them, and where it calls them (third_party/qssr/qssr_vulkan_bridge.cpp loadPsml)
 CALLED = {"qK6Ll0jePDs": 0xd0, "P8Nv6GNg6Ik": 0xe0, "xzuzGRZyEtc": 0xf0, "gSu+8EdfrVI": 0x100, "+f2lu7RLR8w": 0x110, "TYJO30eBgDU": 0x120,
           "SRRwSchoJ8Q": 0x130, "PZazHznDmRk": 0x140}
@@ -28,7 +28,7 @@ def verify_bridge(folder):
         if not source.is_file():
             raise ValueError(f"PS5_QSSR: no bridge source at {source} (it belongs in third_party/qssr; PS5_QSSR_BRIDGE names another folder)")
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-            raise ValueError(f"PS5_QSSR: {source} is not the bridge this title was checked with (SHA-256 {expected})")
+            raise ValueError(f"PS5_QSSR: {source} is not the pinned version of the bridge (SHA-256 {expected})")
 
 
 def headers(elf, at=0):

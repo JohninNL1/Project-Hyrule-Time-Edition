@@ -8,16 +8,18 @@ The title's own profile shows a short menu: only what does something on the PS5.
 
 | Tab | Rows |
 | --- | --- |
-| Graphics | Picture mode, Render resolution (PSSR scale in the 4K modes of a PS5 Pro), Lighter shadows, Shorter draw distance |
+| Graphics | Picture mode, Adaptive 4K and QSSR sharpening on supported consoles, Render resolution (PSSR scale in the 4K modes of a PS5 Pro), Lighter shadows, Shorter draw distance |
 | Audio | Volume, Speaker layout, Controller speaker and its volume, Microphone |
 | Gameplay | FPS counter with its position and size, Menu size, Field of view, Text speed, Text size, Skip title screen, Game language, Menu language, Skip opening, Quit |
 | Controls | Disable camera centering, Invert camera X and Y, Camera speed, Stick dead zone, Rumble strength, HD rumble, Light bar, Trigger feel, Motion (a page) |
 | Debug | Debug tools, Autosave, and the tools once they are on |
 
-The three rows under Picture mode:
+Graphics settings below Picture mode
 
 | Row | What it does | Applies | Saved as |
 | --- | --- | --- | --- |
+| Adaptive 4K | Base/Slim with QSSR, 4K TV only. Off by default. When on, starts at 1080p and adjusts between 720p and 1440p. A size change can hitch. Switch off to restore the saved Render resolution. | At once | `adaptive_4k` |
+| QSSR sharpening | Base/Slim with QSSR. 0–60% in 10% steps, default 20%. Zero disables sharpening and keeps automatic exposure metering. | At once | `qssr_sharpening` |
 | Render resolution | How large the game draws its world before it is scaled up: 33, 42, 50, 58, 67, 75, 83, 92 or 100% of the picture's width and height. Each Picture mode starts on its own size and keeps the one you choose for it. | At once | `render_share_<mode>` |
 | PSSR scale | Only on a PS5 Pro, in the 4K modes, in place of Render resolution: how large the game draws its world before PSSR makes it 4K: 33, 42, 50, 58 or 67% of the picture's width and height (50%, the modes' own size). One choice for the three modes. | At once | `pssr_scale` |
 | Lighter shadows | The sun's shadows reach 200 instead of 3000, in two passes over the world instead of three, and characters' shadows fade out sooner. Far shadows go missing. The game reads two of its files with four numbers changed ([light_shadows.c](../host/ps5/light_shadows.c)); a mod with either file wins. | After a restart | `lighter_shadows` |

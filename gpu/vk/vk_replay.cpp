@@ -6078,7 +6078,7 @@ int64_t made_ring_present = 0;
 /// RX_VK_DRS_TARGET=<fps> (60, or the menu's lower cap), RX_VK_DRS_MIN=<percent of the output>. HOS_RES_SCALE as a number holds the size, and
 /// this then does nothing
 void drs_present() {
-    static const int mode = [] {
+    static const int configured = [] {
         const char* e = getenv("RX_VK_DRS");
         if (!e || env_value_off(e)) return 0;
         const char* held = getenv("HOS_RES_SCALE");
@@ -6087,11 +6087,22 @@ void drs_present() {
              : "is HOS_RES_SCALE's: no dynamic resolution (HOS_RES_SCALE=menu and HOS_DYNRES=menu leave it to the row)");
         return can ? atoi(e) == 2 ? 2 : 1 : 0;
     }();
+    const int adaptive = adaptive_target_fps();
+    const int mode = adaptive ? 2 : configured;
+    static drs::Controller control;
+    static int windows = -1, last_target = 0;
+    if (adaptive != last_target) {
+        control = {};
+        windows = -1;
+        if (adaptive) control.last_ceiling = 8, control.now = 6;
+        last_target = adaptive;
+        drs::adaptive_size.store(6, std::memory_order_relaxed);
+        drs::g_size.store(0, std::memory_order_relaxed);
+        samplers_changed();
+    }
     if (!mode) return;
     static const int target = [] { const char* e = getenv("RX_VK_DRS_TARGET"); return e && *e ? std::clamp(atoi(e), 30, 120) : 0; }();
     static const int least = [] { const char* e = getenv("RX_VK_DRS_MIN"); return e && *e ? std::clamp(atoi(e), 33, 95) : 0; }();
-    static drs::Controller control;
-    static int windows = -1;   // (presents of the window so far; -1: none begun)
     static std::chrono::steady_clock::time_point since;
     static int64_t gpu_was, draws_was;
     int64_t draws = 0, x = 0;
@@ -6105,9 +6116,16 @@ void drs_present() {
         s.fps = (float)(windows / secs), s.target_fps = target ? target : cap_ms > 0 ? std::min(60, (int)(1000.0 / cap_ms + 0.5)) : 60;
         s.ceiling = resolution_ceiling(), s.floor = drs::floor_of(s.ceiling, (int)dev.swap_extent.height, least);
         s.active = s.ceiling && (mode == 2 || !framegen_on()), s.apart = async_on();
-        const int was = drs::g_size.load(std::memory_order_relaxed), size = control.update(s);
+        if (adaptive) {
+            s.target_fps = adaptive;
+            s.floor = 4;
+            s.ceiling = 8;
+            s.apart = true;   // Lower resolution only while the GPU is busy.
+        }
+        auto& current = adaptive ? drs::adaptive_size : drs::g_size;
+        const int was = current.load(std::memory_order_relaxed), size = control.update(s);
         if (size != was) {
-            drs::g_size.store(size, std::memory_order_relaxed);
+            current.store(size, std::memory_order_relaxed);
             samplers_changed();   // (the texture LOD bias follows the 3D's share, as when the row is set)
             if (was && size)
                 logf("vk: dynamic resolution (RX_VK_DRS): %d/12 of the output, was %d/12 (the row %d/12, at least %d/12): the GPU %.1f ms a frame, "
@@ -6118,7 +6136,7 @@ void drs_present() {
 }
 /// The 3D is smaller than the row says just now
 bool drs_below() {
-    const int size = drs::g_size.load(std::memory_order_relaxed);
+    const int size = (adaptive_target_fps() ? drs::adaptive_size : drs::g_size).load(std::memory_order_relaxed);
     return size && size < resolution_ceiling();
 }
 

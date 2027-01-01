@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The console's own upscaler as one of the temporal upscaler's engines (vk_temporal.h): Base/Slim QSSR (sce::Psml::Mfsr2b,
 // libScePsmlMfsr2b.prx) and PS5 Pro PSSR (system libScePsml.sprx, scePsmlMfsr2*). It draws wherever the Upscaler row has
-// FSR 4 (qssr_draws; vk_temporal.cpp pick_mode); the 3D's size, the jitter, the sharpening and the texture detail stay FSR 4's,
+// FSR 4 (qssr_draws; vk_temporal.cpp pick_mode); the 3D's size, the jitter and the texture detail stay FSR 4's,
 // which draws when this one cannot.
 //
 // Base/Slim use the owner's module in the title folder (ps5/qssr_assets.py), loaded through the shared bridge
@@ -90,16 +90,15 @@ int env_qssr() {   // (RX_VK_QSSR=0: left out on Base, FSR 4 draws; ignored on P
 /// On PS5 Pro these QSSR settings are ignored: PSSR uses VIVR's fixed enhanced defaults (metering and sharpening, detail 15).
 struct Options {
     uint32_t bits = 0;
-    float sharpness = 0.5f;
+    float sharpness = 0.0f;
 };
-const Options& options() {
-    static const Options v = [] {
-        Options o;
-        if (const char* e = getenv("RX_VK_QSSR_OPTIONS")) o.bits = (uint32_t)atoi(e) & (2u | 8u);
-        if (const char* e = getenv("RX_VK_QSSR_SHARPNESS"); e && *e) o.sharpness = std::clamp((float)atoi(e) / 100.0f, 0.0f, 1.0f);
-        return o;
-    }();
-    return v;
+std::atomic<int> base_sharpness{20};
+Options options() {
+    // Read the live slider once per frame. Developer overrides still allow isolated comparisons.
+    static const int flags = getenv("RX_VK_QSSR_OPTIONS") ? atoi(getenv("RX_VK_QSSR_OPTIONS")) & 10 : 10;
+    static const int override_pct = getenv("RX_VK_QSSR_SHARPNESS") ? std::clamp(atoi(getenv("RX_VK_QSSR_SHARPNESS")), 0, 100) : -1;
+    const int pct = override_pct >= 0 ? override_pct : base_sharpness.load(std::memory_order_relaxed);
+    return {static_cast<uint32_t>(pct ? flags : flags & ~8), pct / 100.0f};
 }
 const Options& pssr_options() {
     // Hyrule's scene depth has the near plane at 0 (the depth convention QSSR's default profile takes), so bit 0 (reverse
@@ -107,7 +106,7 @@ const Options& pssr_options() {
     static const Options v{2u | 8u, 0.15f};
     return v;
 }
-const Options& active_options() { return pro_console() ? pssr_options() : options(); }
+Options active_options() { return pro_console() ? pssr_options() : options(); }
 
 unsigned next_allowed(unsigned requested, unsigned failed) {
     const unsigned enabled = requested & (2u | 8u);
@@ -132,6 +131,7 @@ bool module_there() {   // (asked once: one look at a file's name; Base QSSR onl
 struct Context {
     QssrBridge* bridge = nullptr;
     PssrBridge* pssr = nullptr;
+    bool mask_declined = false, mask_logged = false;
     uint32_t allowed = 2u | 8u;   // (PSSR optional effects still accepted by its module)
     uint32_t w = 0, h = 0;
     std::vector<qs::Block> idle;
@@ -360,7 +360,20 @@ int32_t draw(VkCommandBuffer cmd, const TemporalFrame& f, const char** why) {
     q.farZ = std::isfinite(f.far_z) && f.far_z > q.nearZ ? std::min(f.far_z, q.nearZ * 1e6f) : q.nearZ * 1e6f;   // (it takes no endless one)
 
     const Options& opt = active_options();
-    if (!pro_console()) q.optionFlags = opt.bits, q.sharpness = opt.sharpness;
+    QssrBridgeImage particle{};
+    if (!pro_console()) {
+        q.optionFlags = opt.bits, q.sharpness = opt.sharpness;
+        if (f.particle_mask.view && !s.up->mask_declined) {
+            const char* reason = "";
+            if (shown(f.particle_mask, QSSR_BRIDGE_ROLE_MASK, rw, rh, particle, &reason) == 0) {
+                q.mask = &particle;
+                q.smallParticleMaskBitMask = 0x80;   // Upper half of the 8-bit transparency difference.
+            } else {
+                s.up->mask_declined = true;
+                logf("vk: QSSR particle mask disabled: %s", reason);
+            }
+        }
+    }
 
     qs::Block block;
     if (!s.up->idle.empty()) block = s.up->idle.back(), s.up->idle.pop_back();
@@ -403,6 +416,18 @@ int32_t draw(VkCommandBuffer cmd, const TemporalFrame& f, const char** why) {
         q.optionFlags = used_flags, q.sharpness = used_sharpness;
     } else {
         rc = qs::emit(s.up->bridge, q, block, f.reset, made);
+        if (q.mask && rc != 0 && rc != qs::ERR_LAYOUT) {
+            // No commands have been recorded. Retry once with a fresh history and no optional mask.
+            logf("vk: QSSR declined the particle mask (%#x), retrying without it", (uint32_t)rc);
+            s.up->mask_declined = true;
+            q.mask = nullptr;
+            q.smallParticleMaskBitMask = 0;
+            rc = qs::emit(s.up->bridge, q, block, true, made);
+        }
+        if (!rc && q.mask && !s.up->mask_logged) {
+            s.up->mask_logged = true;
+            logf("vk: QSSR accepted the experimental particle mask (%ux%u)", rw, rh);
+        }
         if (rc != 0) {
             s.up->idle.push_back(block);   // (never recorded)
             return *why = reason(rc), rc;
@@ -469,6 +494,11 @@ const TemporalEngine kProEngine{.name = "PS5 Pro PSSR", .short_name = "PSSR", .s
                                 .release = let_go, .memory = memory, .hdr = [] { return true; }, .retry = true, .plain_images = true};
 
 }  // namespace
+
+bool qssr_base() { return base_console() && qssr_here(); }
+void qssr_set_sharpness(int percent) {
+    base_sharpness.store(std::clamp(percent, 0, 60), std::memory_order_relaxed);
+}
 
 bool qssr_here() {
     if (pro_console()) return true;   // (system PSSR compiled in; availability is checked when the engine starts)

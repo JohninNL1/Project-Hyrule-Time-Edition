@@ -220,6 +220,19 @@ int main() {
     cut.count -= 3;
     CHECK(!qs::pieces(cut, [](const uint32_t*, uint32_t) { CHECK(!"recorded"); }));
 
+    // Only a valid, covering R8 mask should reach the module.
+    QssrBridgeImage mask = image;
+    f.mask = &mask;
+    mask.role = QSSR_BRIDGE_ROLE_MASK;
+    mask.width = 3840, mask.height = 2160;
+    f.smallParticleMaskBitMask = 128;
+    CHECK(qs::emit(bridge, f, b, false, two) == QSSR_BRIDGE_ERR_UNSUPPORTED_FORMAT);
+    mask.rawFormat = 1;
+    mask.width = 1;
+    CHECK(qs::emit(bridge, f, b, false, two) == QSSR_BRIDGE_ERR_INVALID_ARGUMENT);
+    f.mask = nullptr;
+    f.smallParticleMaskBitMask = 0;
+
     // the driver's side
     uint32_t stream[600]{};
     Cs cs{10, 600, 600, stream, false};
@@ -296,7 +309,7 @@ def main():
                 return 1
     text = (ROOT / "gpu/vk/qssr_stream.cpp").read_text()
     assert re.search(r'#include "qssr_vulkan_bridge\.cpp"', text), "it must run the shared bridge's own source"
-    # the exporter is the probe's, unchanged under its two lines (and the .cpp's guard), where the probe's source is at hand
+    # Compare every line of the probe exporter except the local R8 particle mask addition.
     probe = Path(a.bridge).resolve().parents[2] / "PS5_QSSRProbe/examples/qssrprobe"
     for name in ("qssr_vulkan_export.cpp", "qssr_vulkan_export.h"):
         if not (probe / name).is_file():
@@ -306,6 +319,10 @@ def main():
         if name.endswith(".cpp"):
             assert ours.startswith("#ifdef HOOKSHOT_QSSR\n") and ours.endswith("#endif\n"), name
             ours = ours[len("#ifdef HOOKSHOT_QSSR\n"):-len("#endif\n")]
+            mask = "    {VK_FORMAT_R8_UNORM, 0x01, 0x204, bit(QSSR_BRIDGE_ROLE_MASK)},\n"
+            assert ours.count(mask) == 1
+            ours = ours.replace(mask, "").replace("    if (source->layout != VK_IMAGE_LAYOUT_GENERAL) {",
+                '    if (source->role == QSSR_BRIDGE_ROLE_MASK) {\n        return unsupported("the bridge takes no mask");\n    }\n    if (source->layout != VK_IMAGE_LAYOUT_GENERAL) {')
         assert ours == (probe / name).read_text(), name + " differs from the probe's, which is the one tested on the console"
     return 0
 

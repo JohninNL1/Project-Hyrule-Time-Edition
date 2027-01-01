@@ -14,8 +14,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BRIDGE = {"qssr_vulkan_bridge.cpp": "e5fde47a75a05194c1969790bf2dae517199e0943f904df977d9703157d71a20",
-          "qssr_vulkan_bridge.h": "a7e810fb4a1f82b22c359bc6d7b73dc982282fe5a72f52a289b45f86202287a0"}   # (API v1, as the probe ran it)
+BRIDGE = {"qssr_vulkan_bridge.cpp": "b603ba73129ce80adfc6504fed5cdf3ca7de548bc25bcdab2919d798b684d3d5",
+          "qssr_vulkan_bridge.h": "6713ec9af383580ca985dcafd511a008352884e4c0583b0eb4ee5442a5673b3a"}   # (API v1, with Hyrule particle masks)
 JOBS = """import importlib.util, json, os, sys
 s = importlib.util.spec_from_file_location('ps5build', 'ps5/build.py'); b = importlib.util.module_from_spec(s); s.loader.exec_module(b)
 jobs = b.jobs_for(os.path.join(b.OUT, 'rt64'), os.path.join(b.OUT, 'gen'))

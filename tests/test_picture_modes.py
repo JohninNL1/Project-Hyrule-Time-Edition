@@ -163,9 +163,13 @@ def main():
                  'Mouse camera','Mute in background','Output device','Controls','Layout preset','Button prompts','Menu shortcut','Discord status','Developer','Robust buffers','Restart'):
         assert gone in rows and gone not in shown,gone
     # who fills the picture in is no question any more: the console's own upscaler where the title has it (the user, 2026-12-30), no row, and a saved upscaled_by= of the test build is nothing
-    # the graphics page is these four and nothing else (the user, 2026-12-30)
+    # Generic rows plus separate model-specific controls.
     graphics=re.findall(r'\{TAB_GRAPHICS, "([^"]+)"',table)
     assert [r for r in graphics if r in shown]==shown[:4]==['Picture mode','Render resolution','Lighter shadows','Shorter draw distance'],[r for r in graphics if r in shown]
+    assert '{TAB_GRAPHICS, "QSSR sharpening", &native_sharpness, 0, 60, 10, tx_percent' in table
+    assert '{TAB_GRAPHICS, "Adaptive 4K", &adaptive_4k, 0, 1, 1, tx_onoff' in table
+    assert 'int native_sharpness = 20;' in menu and 'int adaptive_4k = 0;' in menu
+    assert 'whole_height() == 2160 && !vr_worn()' in menu and 'v != &adaptive_4k || adaptive_available()' in menu
     # on a PS5 Pro the 4K modes have the PSSR scale in place of the Render resolution: a row let through beside that list, which the prepared shaders are bound to
     assert graphics.index('PSSR scale')==graphics.index('Render resolution')+1 and 'PSSR scale' not in shown
     assert 'rows[k].value != &pssr_scale' in menu[menu.index('void ps5_rows_find() {'):][:900]

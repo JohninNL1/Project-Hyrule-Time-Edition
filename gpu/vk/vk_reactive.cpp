@@ -109,6 +109,7 @@ bool make_image(VkCommandBuffer cmd, Image& im, VkFormat format, uint32_t w, uin
     VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ic.imageType = VK_IMAGE_TYPE_2D, ic.format = format, ic.extent = {w, h, 1}, ic.mipLevels = 1, ic.arrayLayers = 1;
     ic.samples = VK_SAMPLE_COUNT_1_BIT, ic.tiling = VK_IMAGE_TILING_OPTIMAL;
+    if (format == VK_FORMAT_R8_UNORM) ic.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;   // Export without DCC.
     ic.usage = usage | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_image(ic, im.image, im.memory)) return im = {}, false;
     VkImageViewCreateInfo vc{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -214,7 +215,7 @@ bool wanted() {
             return false;
         }
         logf("vk: reactive mask: on (RX_VK_REACTIVE): the scene's blended draws without depth writes are masked for DLSS "
-             "and FSR 3.1");
+             "and FSR 3.1, and passed to the Base native upscaler");
         return true;
     }();
     return on;

@@ -23,6 +23,8 @@ layout(binding = 1) uniform sampler2D scene_depth;
 layout(binding = 2, rgba16f) uniform writeonly image2D color;
 layout(binding = 3, r32f) uniform writeonly image2D depth;
 layout(binding = 4, rg16f) uniform image2D motion;
+// Bit 4 also writes reversed depth for interpolation, keeping native depth for the upscaler.
+layout(binding = 5, r32f) uniform writeonly image2D fi_depth;
 layout(push_constant, row_major) uniform P {
     mat4 reproject;   // (this frame's jittered clip space to the frame before's without its jitter)
     vec2 jitter;      // (this frame's jitter in clip space: taken off, so the motion has none)
@@ -45,6 +47,7 @@ void main() {
     imageStore(color, g, vec4(min(c, vec3(kColorMax)), 1.0));
     const float d = textureLod(scene_depth, uv, 0.0).r;
     imageStore(depth, g, vec4((pc.flags & 8) != 0 ? 1.0 - d : d));
+    if ((pc.flags & 16) != 0) imageStore(fi_depth, g, vec4(1.0 - d));
     vec2 mv = vec2(0.0);
     if ((pc.flags & 1) != 0 && d >= 0.0 && d <= 1.0) {
         const vec4 clip = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d * 2.0 - 1.0, 1.0);

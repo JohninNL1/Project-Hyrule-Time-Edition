@@ -38,7 +38,7 @@ typedef enum QssrBridgeRole {
     QSSR_BRIDGE_ROLE_MOTION = 2,
     QSSR_BRIDGE_ROLE_DEPTH = 3,
     QSSR_BRIDGE_ROLE_EXPOSURE = 4,
-    QSSR_BRIDGE_ROLE_MASK = 5        /* reserved: rejected until mask fmt exists */
+    QSSR_BRIDGE_ROLE_MASK = 5        /* caller-owned R8_UNORM only */
 } QssrBridgeRole;
 
 typedef enum QssrBridgeTiling {
@@ -95,7 +95,7 @@ typedef struct QssrBridgeFrame {
     const QssrBridgeImage *motion;
     const QssrBridgeImage *depth;
     const QssrBridgeImage *exposure;        /* optional linear-mode exposure */
-    const QssrBridgeImage *mask;            /* reserved: must be NULL for now */
+    const QssrBridgeImage *mask;            /* optional R8_UNORM mask */
     float preExposure;
     QssrBridgeRect renderRect;
     float jitterX, jitterY;
@@ -154,8 +154,8 @@ void qssrBridgeDestroyImage(QssrBridge *bridge, QssrBridgeImage *image);
  * and in VK_IMAGE_LAYOUT_GENERAL on bridge's queue. Required output/color/
  * motion/depth images must be non-NULL with non-NULL handles. Optional
  * exposure may be NULL or a bridge image with a non-NULL handle (linear mode
- * forwards it at dp+0x20); frame.mask must be NULL (returns
- * UNSUPPORTED_FORMAT when supplied) until mask raw formats are implemented.
+ * forwards it at dp+0x20); frame.mask may point to a caller-owned R8_UNORM
+ * image covering renderRect, with a nonzero 8-bit smallParticleMaskBitMask.
  * Invalid/null handles return INVALID_ARGUMENT. Returns Psml rc (0 on
  * success) or QSSR_BRIDGE_ERR_*. emittedWords receives Psml-emitted command
  * words on successful dispatch (and zero otherwise). */

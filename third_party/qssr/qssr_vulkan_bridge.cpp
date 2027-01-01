@@ -641,8 +641,17 @@ int32_t qssrBridgeDispatch(QssrBridge *bridge, const QssrBridgeFrame *frame,
         (frame->mask != nullptr && frame->mask->image == VK_NULL_HANDLE)) {
         return QSSR_BRIDGE_ERR_INVALID_ARGUMENT;
     }
-    if (frame->mask != nullptr) {
-        return QSSR_BRIDGE_ERR_UNSUPPORTED_FORMAT;
+    const auto *mask = frame->mask;
+    if (mask != nullptr) {
+        if (mask->role != QSSR_BRIDGE_ROLE_MASK || mask->rawFormat != 1)
+            return QSSR_BRIDGE_ERR_UNSUPPORTED_FORMAT;
+        const auto &rect = frame->renderRect;
+        if (!frame->smallParticleMaskBitMask || frame->smallParticleMaskBitMask > 255 ||
+            rect.x > mask->width || rect.width > mask->width - rect.x ||
+            rect.y > mask->height || rect.height > mask->height - rect.y)
+            return QSSR_BRIDGE_ERR_INVALID_ARGUMENT;
+    } else if (frame->smallParticleMaskBitMask) {
+        return QSSR_BRIDGE_ERR_INVALID_ARGUMENT;
     }
     alignas(64) uint32_t descOutput[16]{};
     alignas(64) uint32_t descColor[16]{};
@@ -670,7 +679,9 @@ int32_t qssrBridgeDispatch(QssrBridge *bridge, const QssrBridgeFrame *frame,
           haveExposure
               ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(descExposure))
               : 0);
-    put64(dp, 0x28, 0);
+    alignas(64) uint32_t descMask[16]{};
+    if (mask) memcpy(descMask, mask->descriptor, sizeof(descMask));
+    put64(dp, 0x28, mask ? reinterpret_cast<uintptr_t>(descMask) : 0);
     putFloat(dp, 0x30, frame->preExposure);
     put32(dp, 0x34, frame->renderRect.x);
     put32(dp, 0x38, frame->renderRect.y);

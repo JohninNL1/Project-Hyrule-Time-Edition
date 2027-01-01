@@ -50,7 +50,7 @@ def main():
     replay = (VK / "vk_replay.cpp").read_text(encoding="utf-8")
     part = replay[replay.index("void drs_present() {"):]
     assert "if (!e || env_value_off(e)) return 0;" in part[:300]
-    assert part.index("if (!mode) return;") < part.index("drs::g_size.store(")
+    assert part.index("if (!mode) return;") < part.index("current.store(size,")
     menu = (VK / "vk_menu.cpp").read_text(encoding="utf-8")
     assert "smaller > 0 ? std::min(twelfths(s), smaller) : twelfths(s)" in menu
     print("PASS: the dynamic resolution's rules")

@@ -295,12 +295,26 @@ int main() {
         const QssrBridgeFrame& q = emits[0].f;
         CHECK(emits[0].fresh && q.jitterX == 0.25f && q.jitterY == -0.375f && q.motionVectorScaleX == 1 && q.motionVectorScaleY == 1 && q.preExposure == 1);
         CHECK(q.renderRect.x == 0 && q.renderRect.y == 0 && q.renderRect.width == 1920 && q.renderRect.height == 1080);
-        CHECK(q.nearZ == 10 && q.farZ == 12000 && !q.exposure && !q.mask && !q.perceptualEncoding && !q.optionFlags);
+        CHECK(q.nearZ == 10 && q.farZ == 12000 && !q.exposure && !q.mask && !q.perceptualEncoding && q.optionFlags == 10 && q.sharpness == 0.2f);
     }
     f.reset = false, f.far_z = INFINITY;
     next_frame(), CHECK(e.evaluate(cmd, f) && !emits[1].fresh && emits[1].f.farZ > 10 && std::isfinite(emits[1].f.farZ) && emits[1].block != emits[0].block);
     for (int i = 0; i < 40; i++) next_frame(), CHECK(e.evaluate(cmd, f));              // (emit checks that no block under way is written)
     CHECK(blocks_alive >= 5 && blocks_alive <= 12 && e.memory() >= 170655744);
+
+    for (int pct = 0; pct <= 60; pct += 10) {
+        qssr_set_sharpness(pct);
+        next_frame();
+        CHECK(e.evaluate(cmd, f));
+        CHECK(emits.back().f.optionFlags == (pct ? 10u : 2u));
+        CHECK(std::fabs(emits.back().f.sharpness - pct / 100.0f) < 1e-5f);
+    }
+    f.particle_mask = {(VkImage)5, (VkImageView)15, VK_FORMAT_R8_UNORM, f.render_w, f.render_h};
+    next_frame();
+    CHECK(e.evaluate(cmd, f) && emits.back().f.mask && emits.back().f.smallParticleMaskBitMask == 0x80);
+    f.particle_mask = {};
+    next_frame();
+    CHECK(e.evaluate(cmd, f) && !emits.back().f.mask && !emits.back().f.smallParticleMaskBitMask);
 
     // another output: a new context, the old one kept until the GPU is done with it
     CHECK(prepare(1707, 960, 2560, 1440) == 2 && alive.size() == 2);
@@ -382,6 +396,13 @@ def main():
     assert re.search(r"by_qssr = false;\s*mode = pick_mode\(row, &by_qssr\);", draw[ask:ask + 500])
     # no memory for the turned depth: that frame is upscaled all the same, and only the made frame goes without
     assert re.search(r"!make_image\(cmd, s\.fi_depth,[^;]*\)\) fi_depth = has_fsr_cam = false;", chain)
+    prep = draw[draw.index("const auto prep ="):draw.index("const int actors =")]
+    assert prep.count("prep();") == 1 and prep.count("vkCmdDispatch(") == 1 and prep.count("full_barrier(cmd)") == 2
+    assert "fi_depth ? s.fi_depth.view : s.depth.view" in prep and "fi_depth ? 16 : 0" in draw
+    assert "const int pct = base_native ? 0 : up_sharpen_pct();" in draw
+    shader = (ROOT / "gpu/vk/shaders/dlss_prep.comp").read_text()
+    assert "if ((pc.flags & 16) != 0) imageStore(fi_depth, g, vec4(1.0 - d));" in shader
+    assert "imageStore(depth, g, vec4((pc.flags & 8) != 0 ? 1.0 - d : d));" in shader
     # the row stepped back to FSR 4: QSSR's memory is let go at once, and FSR 4 looks for it
     step = chain[chain.index("void temporal_reset_failure() {"):chain.index("void temporal_idle() {")]
     assert re.search(r"if \(s\.drawing && s\.drawing == qssr_engine\(\) && !qssr_draws\(\)\) \{[^}]*s\.drawing->release\(\);[^}]*s\.drawing = nullptr;[^}]*fsr4_room_soon\(\);", step)

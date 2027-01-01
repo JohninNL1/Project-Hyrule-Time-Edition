@@ -5,10 +5,10 @@ console's own upscaler module (`libScePsmlMfsr2b.prx`). They were written for th
 <https://github.com/mihawk-99/PS5_Vulkan> (`runtime/qssr/`) and offered to it as a pull request; they stand here so that this
 repository builds without it.
 
-The two files are unmodified. Their SHA-256:
+Hyrule extends API v1 to pass a caller-owned R8_UNORM particle mask into the dispatch. The probe tested the original unmasked path. The local SHA-256 values are
 
-- `qssr_vulkan_bridge.cpp` `e5fde47a75a05194c1969790bf2dae517199e0943f904df977d9703157d71a20`
-- `qssr_vulkan_bridge.h` `a7e810fb4a1f82b22c359bc6d7b73dc982282fe5a72f52a289b45f86202287a0`
+- `qssr_vulkan_bridge.cpp` `b603ba73129ce80adfc6504fed5cdf3ca7de548bc25bcdab2919d798b684d3d5`
+- `qssr_vulkan_bridge.h` `6713ec9af383580ca985dcafd511a008352884e4c0583b0eb4ee5442a5673b3a`
 
 `ps5/qssr_assets.py` checks both before it compiles them, and `tests/test_ps5_qssr_package.py` holds the same numbers. A changed
 bridge needs new numbers there, on purpose. `gpu/vk/qssr_stream.cpp` and `gpu/vk/vk_qssr_ps5.cpp` are this project's own callers.

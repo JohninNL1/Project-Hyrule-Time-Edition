@@ -98,5 +98,7 @@ struct Controller {
 
 /// What vk_replay.cpp's controller decided, for resolution_scale (the game's thread) and the menu's tuning: twelfths, 0 for the row's own
 inline std::atomic<int> g_size{0};
+// Separate from fixed-mode DRS so a headset switch immediately restores the headset's selected size.
+inline std::atomic<int> adaptive_size{6};
 
 } // namespace mkwvk::drs

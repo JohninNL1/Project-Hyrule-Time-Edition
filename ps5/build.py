@@ -63,7 +63,7 @@ HAS_MIHAWKGEN = FRAMEGEN == "mihawkgen" and all(os.path.exists(f) for f in MIHAW
 LOSSLESS = os.path.join(ROOT, "gpu", "third_party", "lsfg-vk")
 HAS_LOSSLESS = FRAMEGEN == "lossless"
 # The console's own upscaler as an engine of the frame chain (gpu/vk/vk_qssr_ps5.cpp), in place of FSR 4: PS5_QSSR=1
-# compiles it in, around the shared bridge's unchanged source for Base QSSR and the system libScePsml MFSR2 bridge for
+# compiles it in, around the pinned bridge for Base QSSR and the system libScePsml MFSR2 bridge for
 # PS5 Pro PSSR; not set, every compile and the link are as without it. PS5_QSSR_PRX=FILE puts the Base QSSR module itself in
 # the title folder (ps5/qssr_assets.py); PS5 Pro needs no module file.
 HAS_QSSR = os.environ.get("PS5_QSSR", "") not in ("", "0", "off", "no", "false")

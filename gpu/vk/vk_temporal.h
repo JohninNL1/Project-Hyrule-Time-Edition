@@ -139,6 +139,7 @@ struct TemporalFrame {
     /// (hyrule) depth holds 1 - d (the engine's fsr_depth, where the projection puts the near plane at 0: FSR 3.1). Anything
     /// else that reads this frame's depth (frame generation, other passes) must look here, not assume the plain depth
     bool depth_reversed = false;
+    TemporalImage particle_mask{};   // Optional R8_UNORM transparency difference for Base/Slim.
 };
 /// An engine: plain functions, each called with the chain's lock held, on the recording thread
 struct TemporalEngine {

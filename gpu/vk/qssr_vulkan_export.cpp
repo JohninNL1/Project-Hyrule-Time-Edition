@@ -1,4 +1,4 @@
-// PS5_QSSRProbe's exporter as it is there (examples/qssrprobe/qssr_vulkan_export.cpp, MIT), where it was tested against the driver and on the console:
+// PS5_QSSRProbe exporter (MIT) with an experimental caller-owned R8_UNORM particle mask.
 // tests/test_ps5_qssr_stream.py compares the two.
 #ifdef HOOKSHOT_QSSR
 /*
@@ -29,6 +29,7 @@ constexpr uint32_t bit(QssrBridgeRole role) { return 1u << role; }
 /* Only what the renderer's upscaler chain uses. The numbers are the driver's
  * own (tests/qssr_p2/export_host_test.cpp reads them back from it). */
 const Format kFormats[] = {
+    {VK_FORMAT_R8_UNORM, 0x01, 0x204, bit(QSSR_BRIDGE_ROLE_MASK)},
     {VK_FORMAT_R16G16B16A16_SFLOAT, 0x47, 0xfac, bit(QSSR_BRIDGE_ROLE_OUTPUT) | bit(QSSR_BRIDGE_ROLE_COLOR)},
     {VK_FORMAT_R8G8B8A8_UNORM, 0x38, 0xfac, bit(QSSR_BRIDGE_ROLE_OUTPUT) | bit(QSSR_BRIDGE_ROLE_COLOR)},
     {VK_FORMAT_R16G16_SFLOAT, 0x1d, 0x22c, bit(QSSR_BRIDGE_ROLE_MOTION)},
@@ -120,9 +121,6 @@ int32_t qssrExportImage(VkPhysicalDevice physicalDevice, VkDevice device,
     }
     if (static_cast<uint32_t>(source->role) > QSSR_BRIDGE_ROLE_MASK) {
         return invalid("no such role");
-    }
-    if (source->role == QSSR_BRIDGE_ROLE_MASK) {
-        return unsupported("the bridge takes no mask");
     }
     if (source->layout != VK_IMAGE_LAYOUT_GENERAL) {
         return invalid("the image is not in the GENERAL layout");

@@ -1502,6 +1502,17 @@ static bool console_pro() {
 }
 /// (hyrule) The PSSR scale row (host/ps5_console_policy.h): on a PS5 Pro in the three 4K Picture modes, in place of the Render resolution. Every other mode,
 /// and the VR picture, is drawn at its own size there too. Not in Options, as vr_view
+int native_sharpness = 20;
+int adaptive_4k = 0;
+std::atomic<bool> adaptive_requested{false};
+bool adaptive_available() {
+    return qssr_base() && picture_mode_run() >= HOS_PICTURE_4K30 && whole_height() == 2160 && !vr_worn();
+}
+int sharpness_step(int pct) { return (std::clamp(pct, 0, 60) + 5) / 10 * 10; }
+void publish_native_options() {
+    qssr_set_sharpness(native_sharpness);
+    adaptive_requested.store(adaptive_4k != 0, std::memory_order_relaxed);
+}
 int pssr_scale = HOS_PSSR_SCALE_DEFAULT;
 bool pssr_scales() {
     return console_pro() && picture_mode_run() >= 0 && !strcmp(hos_picture_modes[picture_mode_run()].output, "3840x2160");
@@ -1588,11 +1599,16 @@ Row rows[] = {
      hn_upscaler},
     {TAB_GRAPHICS, "DLSS model", &opts.dlss_model, 0, ur::kModels - 1, 1, tx_dlss_model,
      "Which of NVIDIA's DLSS networks draws the picture.", hn_dlss_model, false, true},
+    {TAB_GRAPHICS, "Adaptive 4K", &adaptive_4k, 0, 1, 1, tx_onoff,
+     "Adjusts the world from 720p to 1440p to keep up with the GPU. Starts at 1080p. A size change can briefly interrupt play. Off restores your fixed size.",
+     nullptr, false, true},
     {TAB_GRAPHICS, "Render resolution", &opts.resolution, 0, ur::kValues - 1, 1, tx_resolution,
      "The share of the output the 3D is drawn at; the Upscaler fills in the rest.", hn_resolution},
     {TAB_GRAPHICS, "PSSR scale", &pssr_scale, hos_pssr_scales[0], hos_pssr_scales[HOS_PSSR_SCALE_N - 1], 1, tx_pssr_scale,
      "How large the game draws its world before the PS5 Pro's own upscaler, PSSR, makes it 4K. The same for the three 4K modes. Applies at once. "
      "PS5 Pro support is experimental.", hn_pssr_scale, false, true},
+    {TAB_GRAPHICS, "QSSR sharpening", &native_sharpness, 0, 60, 10, tx_percent,
+     "Sharpens the world before the HUD. 0% turns sharpening off. Automatic exposure metering stays on.", nullptr, false, true},
     {TAB_GRAPHICS, "Sharpness", &opts.sharpness, 0, 100, 10, tx_percent,
      "Sharpens the picture as it goes to the window, with any filter. Too much shows halos around edges.", hn_sharpness},
     {TAB_GRAPHICS, "Frame generation and latency", nullptr, 0, 0, 0, nullptr, nullptr, nullptr, false, true, -1, true},
@@ -2200,13 +2216,15 @@ void ps5_rows_find() {
         for (Row& r : rows) if (r.value == &opts.picture_mode) r.hi = HOS_PICTURE_4K30;   // (host/ps5_picture_mode.h)
     for (int k = 0; k < kRows; k++)
         ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value) &&
-                        rows[k].value != &pssr_scale;
+                        rows[k].value != &pssr_scale && rows[k].value != &native_sharpness && rows[k].value != &adaptive_4k;
 }
 bool ps5_row(int i) { return !ps5_hidden[i]; }
 bool row_shown(int i) {
     const int* v = rows[i].value;
     return ps5_row(i) && ((v != &opts.picture_mode && v != &opts.lighter_shadows && v != &opts.shorter_distance) || picture_mode_run() >= 0) &&
            (v != &opts.resolution || !pssr_scales()) && (v != &pssr_scale || pssr_scales()) &&
+           (v != &native_sharpness || (qssr_base() && !getenv("RX_VK_QSSR_SHARPNESS") && !getenv("RX_VK_QSSR_OPTIONS"))) &&
+           (v != &adaptive_4k || adaptive_available()) && (v != &opts.resolution || !adaptive_target_fps()) &&
            (!vr_row(v) || headset_title()) &&
            ((rows[i].cheat < 0 && v != &opts.damage_taken) || cheats_on()) && (v != &opts.reflex || reflex_available()) &&
            (v != &opts.antilag || antilag_available()) && (v != &opts.intel_compiles || intel_compiler_row()) &&
@@ -2248,9 +2266,9 @@ constexpr int64_t kMarqueeStep = 150000000LL, kMarqueeRest = 1200000000LL;   // 
 int hover_tab = -1;
 int drag_row = -1;
 bool mouse_read = false;   // (the menu has read the mouse since it opened)
-bool is_slider(const Row& r) { return r.value == &opts.sharpness || r.value == &opts.mouse_sens || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.volume || r.value == &opts.pad_speaker_volume || r.value == &opts.camera_speed || r.value == &opts.fov; }
+bool is_slider(const Row& r) { return r.value == &native_sharpness || r.value == &opts.sharpness || r.value == &opts.mouse_sens || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.volume || r.value == &opts.pad_speaker_volume || r.value == &opts.camera_speed || r.value == &opts.fov; }
 /// (a scale: the arrows and a click stop at its ends; Rumble strength would go from Off to its strongest)
-bool stops_at_ends(const Row& r) { return r.value == &opts.ultrawide || r.value == &opts.mouse_sens || r.value == &opts.rumble || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.volume || r.value == &opts.pad_speaker_volume || r.value == &opts.camera_speed || r.value == &opts.fov; }
+bool stops_at_ends(const Row& r) { return r.value == &native_sharpness || r.value == &opts.ultrawide || r.value == &opts.mouse_sens || r.value == &opts.rumble || r.value == &opts.gyro_sens_x || r.value == &opts.gyro_sens_y || r.value == &opts.volume || r.value == &opts.pad_speaker_volume || r.value == &opts.camera_speed || r.value == &opts.fov; }
 /// (the ini's Rumble strength on the menu's steps: 0 to 150, the nearest 25)
 int rumble_step(int v) { return (std::min(std::max(v, 0), 150) + 12) / 25 * 25; }
 // (hyrule) A run's environment over a saved row (RX_VK_PACE=1, HOS_OUTPUT_RES=...): for that run only. save() writes the
@@ -3054,6 +3072,7 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
     }
     if (r.value == &pssr_scale)   // (its five steps, around)
         v = hos_pssr_scale_at((hos_pssr_scale_index(*r.value) + (dir > 0 ? 1 : HOS_PSSR_SCALE_N - 1)) % HOS_PSSR_SCALE_N);
+    if (r.value == &native_sharpness) v = sharpness_step(v);
     if (stops_at_ends(r)) v = std::min(std::max(v, r.lo), r.hi);   // (a scale: it stops at its ends)
     if (r.value == &opts.pad_layout) {
         if (v > 2) v = dir > 0 ? 0 : 2;
@@ -3078,6 +3097,8 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
     }
     if (r.value == &opts.resolution && picture_mode_run() >= 0 && !mode_resized(hos_picture_modes[picture_mode_run()]))   // (this mode's from now on; its own again: nothing kept)
         render_shares[picture_mode_run()] = *r.value == hos_picture_modes[picture_mode_run()].share ? 0 : *r.value;
+    if (r.value == &native_sharpness || r.value == &adaptive_4k) publish_native_options();
+    if (r.value == &adaptive_4k) samplers_changed(), temporal_reset_failure();
     if (r.value == &opts.transition_autosave) sync_transition_autosave();
     if (r.value == &opts.mic && can_mic()) mic_chosen();   // (hyrule)
     if (r.value == &output_pick) output_chosen();
@@ -5271,6 +5292,7 @@ void menu_init() {
                 if (!r.value || r.value == &opts.game_lang || strcmp(line, ini_key(r))) continue;
                 const int v = atoi(eq + 1);
                 *r.value = r.value == &opts.output_res ? parse_output(eq + 1)
+                         : r.value == &native_sharpness ? sharpness_step(v)
                          : r.value == &pssr_scale ? hos_pssr_scale_for_saved(v)
                                                        : std::min(std::max(v, r.lo), r.hi);
             }
@@ -5386,6 +5408,7 @@ void menu_init() {
         env_override(&opts.framegen, m.made == 2 ? 1 : m.made ? 2 : 0), env_override(&opts.framegen_by, m.made == 2 ? 1 : m.made ? 2 : 0);
         opts.picture_mode = picture_mode_run();
     }
+    publish_native_options();
     outputs_sync();   // (the Aspect ratio follows the size read)
     restart_init();   // (what this run started with: the rows that take a restart differ from it once changed)
 }
@@ -5489,7 +5512,15 @@ bool intel_compiles_side_by_side() {   // (RX_VK_NO_INTEL_SERIAL in the row: men
 // compile time on an Iris Xe, its slow part register allocation at SIMD32)
 bool intel_quick_compute() { return opts.intel_quick != 0 && intel_compiler_row(); }   // (RX_VK_COMPUTE_QUICK_FIRST in it: menu_init)
 bool resolution_auto() { return opts.resolution == 0; }
+int adaptive_target_fps() {
+    if (!adaptive_requested.load(std::memory_order_relaxed) || !adaptive_available() || !qssr_draws()) return 0;
+    const int held = hos_picture_modes[picture_mode_run()].held;
+    return held ? held : 60;
+}
 int resolution_scale() {
+#ifdef HOOKSHOT_QSSR
+    if (adaptive_target_fps()) return (drs::adaptive_size.load(std::memory_order_relaxed) * 10000 + 6) / 12;
+#endif
     const float s = ur::percent(render_value()) / 100.0f;
     if (!(s > 0)) return 0;
     const int smaller = drs::g_size.load(std::memory_order_relaxed);   // (RX_VK_DRS: never above the row. 0 without it)
@@ -5499,6 +5530,7 @@ int resolution_scale() {
 /// Auto (the game's own), and an upscaler that wants the whole size
 double menu_fps_target_ms() { return fps_target_ms(); }
 int resolution_ceiling() {
+    if (adaptive_target_fps()) return 8;
     const int p = ur::percent(render_value());
     return p && (picture_mode_run() >= 0 || !ur::full_scale(upscaler())) ? twelfths(p / 100.0f) : 0;
 }
