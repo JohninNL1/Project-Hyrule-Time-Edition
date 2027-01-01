@@ -60,7 +60,7 @@ The builder says this at the end too, with the right folders of your computer in
     ...
 ```
 
-In the game, press **L1 + R1 and the touchpad** together for the settings. *Picture mode* chooses the resolution and the frame rate. Saves and settings are kept apart from this folder, so you can replace it with a newer build. [Installing, saves and backups](docs/installing.md)
+In the game, press **L1 + R1 and the touchpad** together for the settings. *Picture mode* chooses the resolution and the frame rate, and *Controls*, *Button guide* shows what every button does, on a picture of your controller. Saves and settings are kept apart from this folder, so you can replace it with a newer build. [Installing, saves and backups](docs/installing.md)
 
 ## Good to know
 
