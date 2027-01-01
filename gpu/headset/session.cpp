@@ -251,7 +251,7 @@ private:
 /// The Sense controllers, once for each of the headset's frames: where they are from where the player looked ahead, and what that is to the game
 void read_hands(State& s, const Centre& centre, bool good, const Tracking& t, uint64_t at, uint64_t now) {
     psvr2_poll();
-    if (psvr2_take_recenter()) s.recentre = true;   // (Options or Create, held for a second)
+    if (psvr2_take_recenter()) s.recentre = true;   // (the DualSense's Options, held for a second)
     Hand h[2];
     int sight[2]{-1, -1};
     for (int i = 0; i < 2; i++) {

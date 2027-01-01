@@ -9,7 +9,9 @@ Changed here, all in `psvr2.c` and its header, as the Star Fox port changes them
 - no message on the screen when there is no headset: playing on the TV is normal for this title;
 - a start that fails half way ends the headset library again;
 - `psvr2_wear_sensor()`: whether the headset is on a head, before its display and tracker are started;
-- `psvr2_controller.sight`: whether the cameras see a Sense controller, or it is where they lost it.
+- `psvr2_controller.sight`: whether the cameras see a Sense controller, or it is where they lost it;
+- Create is no button: the console keeps it for its pictures and films. Options held for a second is one of its own on a Sense controller
+  (`PSVR2_BTN_MENU_HELD`); only the DualSense's asks for a new straight ahead.
 
 SHA-256 of the originals:
 

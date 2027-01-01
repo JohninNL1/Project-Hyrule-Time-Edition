@@ -47,7 +47,7 @@ the game shows on the screen is right. In the settings menu, **Controls > Button
 | **L3**, held, or clicked once standing still | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
 | **R3**, held, or clicked once | The quick item menu (the DualSense's L1): point with the right stick. |
 | **L3 held, right stick up or down** | Up: the mask or the Lens of Truth. Down: the boots (the DualSense's two arrows). |
-| **Options**, **Create** | Pause, and the map. Both together: this program's settings. Held for a second: where you look now is straight ahead. |
+| **Options** | Pause. Held for a second: this program's settings. With L3 held down: the map. The button on the left controller that looks like it is the PS5's own, for pictures and films. |
 | **L3 + R3** | As on the DualSense: straight ahead, and held for most of a second the other view. |
 
 In first person you see your own hands: Link's arms go where yours are, his fingers close with L1, R1, L2 and R2, and what he has drawn is in them, the sword in

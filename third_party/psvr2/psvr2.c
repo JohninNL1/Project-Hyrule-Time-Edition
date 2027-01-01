@@ -641,11 +641,11 @@ static struct {
     uint64_t haptic_until[2];
     float haptic_amp[2];
     int vib_mode_set[3];
-    /* menu button: a short press is a menu tap, a 1 s hold recentres
-     * (0 left Sense Create, 1 right Sense Options, 2 DualSense Options) */
+    /* menu button: a short press is a menu tap, a 1 s hold recentres, or is PSVR2_BTN_MENU_HELD on a Sense
+     * (0 left Sense: none, 1 right Sense Options, 2 DualSense Options) */
     uint64_t menu_down_us[4];
     int menu_held_fired[4];
-    uint64_t menu_tap_until[2];
+    uint64_t menu_tap_until[2], menu_held_until[2];
     int recenter_req;
     int ds_peek;               /* hosted: the host's DualSense, read for the hold and the menu only */
     pad_data_t pad_last;       /* its last sample, or the DualSense's own (psvr2_pad) */
@@ -664,8 +664,12 @@ static int menu_hold(int i, int down, uint64_t now)
             P.menu_held_fired[i] = 0;
         } else if (!P.menu_held_fired[i] && now - P.menu_down_us[i] >= MENU_HOLD_US) {
             P.menu_held_fired[i] = 1;
+            if (i < 2) {
+                P.menu_held_until[i] = now + MENU_TAP_US;
+                return 0;
+            }
             P.recenter_req = 1;
-            XRLOG("psvr2: menu button held: recentre (%s)", i == 0 ? "Create" : i == 1 ? "Options" : i == 2 ? "the DualSense's" : "the wheel's");
+            XRLOG("psvr2: menu button held: recentre (%s)", i == 2 ? "the DualSense's" : "the wheel's");
         }
         return 0;
     }
@@ -774,7 +778,7 @@ static uint32_t pad_bits_to_btn(uint32_t b)
     if (b & PAD_CIRCLE) o |= PSVR2_BTN_B;
     if (b & PAD_SQUARE) o |= PSVR2_BTN_X;
     if (b & PAD_TRIANGLE) o |= PSVR2_BTN_Y;
-    if (b & (PAD_OPTIONS | PAD_CREATE)) o |= PSVR2_BTN_MENU;
+    if (b & PAD_OPTIONS) o |= PSVR2_BTN_MENU;
     if (b & (PAD_L3 | PAD_R3)) o |= PSVR2_BTN_STICK;
     return o;
 }
@@ -823,13 +827,15 @@ static void sense_read(int side)
     P.sense_buttons[side] = pad_bits_to_btn(b);
     sense_touch[side] = pad_bits_to_btn(t);
     /* The menu button reaches the app as a tap when it is let go early; held
-     * for a second it recentres instead. */
+     * for a second it is another button. (Create is the console's own, for its pictures and films.) */
     const uint64_t now = psvr2_now_us();
-    if (menu_hold(side, (b & (PAD_OPTIONS | PAD_CREATE)) != 0, now))
+    if (menu_hold(side, (b & PAD_OPTIONS) != 0, now))
         P.menu_tap_until[side] = now + MENU_TAP_US;
     P.sense_buttons[side] &= ~PSVR2_BTN_MENU;
     if (now < P.menu_tap_until[side])
         P.sense_buttons[side] |= PSVR2_BTN_MENU;
+    if (now < P.menu_held_until[side])
+        P.sense_buttons[side] |= PSVR2_BTN_MENU_HELD;
     float trig = intercepted ? 0.0f : (raw[8] > raw[9] ? raw[8] : raw[9]) / 255.0f;
     trig = sense_trigger(trig, (P.sense_buttons[side] & PSVR2_BTN_TRIGGER) != 0, &P.sense_analog_seen[side],
                          &P.sense_click[side]);
@@ -1162,7 +1168,6 @@ static void dualsense_hand(int side, uint64_t time_us, psvr2_controller *c)
         if (b & PAD_L1) o2 |= PSVR2_BTN_GRIP;
         if (b & PAD_SQUARE) o2 |= PSVR2_BTN_X;
         if (b & PAD_TRIANGLE) o2 |= PSVR2_BTN_Y;
-        if (b & PAD_CREATE) o2 |= PSVR2_BTN_MENU;
         if (b & PAD_L3) o2 |= PSVR2_BTN_STICK;
         c->trigger = d->l2 / 255.0f;
         c->stick[0] = stick_axis(d->lx);

@@ -47,14 +47,18 @@ static void menus() {   // the game's menus, its texts and cutscenes: each butto
     s.d.menu = true, s.h[L].stick[0] = 0, s.step(); assert(s.only(kPadDown) && s.out.left[1] == 0); s.h[L].stick[1] = -.5f, s.step(); assert(s.only(kPadDown)); s.h[L].stick[1] = 0, s.step(); assert(s.only(0));
     s.h[L].stick[0] = .9f, s.h[L].stick[1] = .3f, s.step(); assert(s.only(kPadRight));
 }
-static void small_buttons() {   // Options: pause; Create: the map; both: our settings menu (L1, R1 and the touchpad on a DualSense)
+static void small_buttons() {   // Options: pause; held for a second: our settings menu (L1, R1 and the touchpad on a DualSense). The left one has none: Create is the console's
     for (int playing = 0; playing < 2; playing++) {
         Sim s; s.d.playing = playing;
         s.tap(R, kMenu, 9), s.wait(.5f); assert(s.rises[kPadOptions] == 1 && s.rises.size() == 1 && s.only(0)); s.forget();
-        s.tap(L, kMenu, 9), s.wait(.5f); assert(s.rises[kPadTouch] == 1 && s.rises.size() == 1 && s.only(0)); s.forget();
-        s.press(L, kMenu), s.step(5), s.press(R, kMenu); bool all = false; for (int i = 0; i < 30; i++) { if (i == 4) s.let_go(L, kMenu); if (i == 9) s.let_go(R, kMenu); s.step(); all |= s.has(kPadL1 | kPadR1 | kPadTouch); assert(!s.has(kPadTouch) || s.has(kPadL1 | kPadR1)); }
+        s.tap(L, kMenu, 9), s.tap(L, kMenuHeld, 9), s.wait(.5f); assert(s.rises.empty() && s.only(0)); s.forget();
+        s.press(R, kMenuHeld); bool all = false; for (int i = 0; i < 30; i++) { if (i == 9) s.let_go(R, kMenuHeld); s.step(); all |= s.has(kPadL1 | kPadR1 | kPadTouch); assert(!s.has(kPadTouch) || s.has(kPadL1 | kPadR1)); }
         assert(all && !s.rises.count(kPadOptions) && s.rises[kPadTouch] == 1 && s.only(0));
     }
+    Sim s;   // the map: Options with the left stick held down, as the mask and the boots are; the row of items is let go for it
+    s.press(L, kStick), s.wait(.3f); assert(s.only(kPadR1)); s.tap(R, kMenu, 9), s.wait(.4f); assert(s.only(0) && s.rises[kPadTouch] == 1 && !s.rises.count(kPadOptions) && s.rises[kPadR1] == 1);
+    s.tap(R, kMenu, 9), s.wait(.4f); assert(s.rises[kPadTouch] == 2 && !s.rises.count(kPadOptions)); s.let_go(L, kStick), s.wait(.3f); assert(s.only(0) && !s.rises.count(kPadL3)); s.forget();
+    s.tap(R, kMenu, 9), s.wait(.3f); assert(s.rises[kPadOptions] == 1 && s.rises.size() == 1);   // (and pause again after it)
 }
 static void items() {   // the left stick's click: the row of items (the game's R), chosen with that stick. The right one's: the quick menu (L), with the right stick
     Sim s;
@@ -263,6 +267,30 @@ def main():
         r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
         assert not r.returncode, r.stdout + r.stderr[-3000:]
         print(r.stdout.strip())
+    # the library's own reading of a controller (third_party/psvr2/psvr2.c): Options short and held are two things, and Create is nothing, whatever the console lets through
+    c = (ROOT / 'third_party/psvr2/psvr2.c').read_text()
+    def part(start, end='\n}\n'): i = c.index(start); return c[i:c.index(end, i) + len(end)]
+    code = '#include <assert.h>\n#include <pthread.h>\n#include <stdio.h>\n#include <stdint.h>\n#include <string.h>\n#define XRLOG(...) ((void)0)\nstatic pthread_mutex_t pad_lock = PTHREAD_MUTEX_INITIALIZER;\n' + re.search(r'enum \{\s*PSVR2_BTN_TRIGGER.*?\};', (ROOT / 'third_party/psvr2/psvr2.h').read_text(), re.S).group(0) + \
+        part('enum {\n    PAD_L3', '};\n') + 'typedef struct { float v[7]; } xr_glide; typedef struct { uint32_t buttons; } psvr2_controller; typedef struct { uint32_t b; } pad_data_t;\n' + \
+        part('static struct {\n    int init;\n    /* Sense: pad handles', '.wheel_peek = -1};\n') + part('enum { MENU_HOLD_US', '};\n') + \
+        'static uint64_t clock_us = 5000000; static uint64_t psvr2_now_us(void) { return clock_us; }\nstatic uint32_t pressed; static int scePadVrControllerReadState(int h, uint8_t *raw) { (void)h; memcpy(raw, &pressed, 4); raw[4] = raw[5] = 128; raw[0x40] = 1; return 0; }\n' + \
+        'static void log_bytes_changed(const char *w, int s, const uint8_t *n, uint8_t *l, size_t c) { (void)w, (void)s, (void)n, (void)l, (void)c; }\n' + \
+        part('static int menu_hold(') + part('static float stick_axis(') + part('static uint32_t pad_bits_to_btn(') + 'static uint32_t sense_touch[2];\n' + part('static float sense_trigger(') + part('static void sense_read(') + part('int psvr2_take_recenter(void)') + \
+        '''
+static uint32_t seen; static void hold(int side, uint32_t b, int ms) { seen = 0; for (int i = 0; i < ms; i += 8) { pressed = b, clock_us += 8000, sense_read(side); seen |= P.sense_buttons[side]; } for (int i = 0; i < 400; i += 8) { pressed = 0, clock_us += 8000, sense_read(side); seen |= P.sense_buttons[side]; } assert(!P.sense_buttons[side]); }
+int main(void) {
+    hold(1, PAD_OPTIONS, 200); assert(seen == PSVR2_BTN_MENU && !psvr2_take_recenter());
+    hold(1, PAD_OPTIONS, 1500); assert(seen == PSVR2_BTN_MENU_HELD && !psvr2_take_recenter());
+    for (int side = 0; side < 2; side++) for (int ms = 200; ms < 2000; ms += 1300) { hold(side, PAD_CREATE, ms); assert(!seen && !psvr2_take_recenter()); }
+    hold(1, PAD_OPTIONS | PAD_CREATE, 200); assert(seen == PSVR2_BTN_MENU);
+    for (int ms = 0; ms < 1500; ms += 8) menu_hold(2, 1, clock_us += 8000); assert(psvr2_take_recenter());   /* (a DualSense's Options, held: straight ahead) */
+    return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as d:
+        s = Path(d) / 't.c'; s.write_text(code); exe = Path(d) / 't'
+        subprocess.run([shutil.which('clang') or 'gcc', '-std=gnu11', '-O1', '-Wno-unused', str(s), '-o', str(exe)], check=True)
+        r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60); assert not r.returncode, r.stdout + r.stderr[-3000:]
     # the buttons' numbers are the console's (host/ps5/platform.h), and the hands' those of the library
     hands, pad, lib = ((ROOT / p).read_text() for p in ('gpu/headset/hands.h', 'host/ps5/platform.h', 'third_party/psvr2/psvr2.h'))
     ours = {k.upper(): int(v, 16) for k, v in re.findall(r'\bkPad(\w+) = (0x[0-9a-f]+)', hands)}
@@ -270,7 +298,7 @@ def main():
     theirs['TOUCH'] = theirs.pop('TOUCH_PAD')
     for k in ('L2', 'R2'): theirs[k] = int(re.search(rf'\bPAD_{k}\b\D*(0x[0-9A-Fa-f]+)', (ROOT / 'third_party/psvr2/psvr2.c').read_text()).group(1), 16)
     assert len(ours) == 16 and all(theirs[k] == v for k, v in ours.items()), (ours, theirs)
-    for name, theirs in (('Trigger', 'TRIGGER'), ('Grip', 'GRIP'), ('A', 'A'), ('B', 'B'), ('X', 'X'), ('Y', 'Y'), ('Menu', 'MENU'), ('Stick', 'STICK')):
+    for name, theirs in (('Trigger', 'TRIGGER'), ('Grip', 'GRIP'), ('A', 'A'), ('B', 'B'), ('X', 'X'), ('Y', 'Y'), ('Menu', 'MENU'), ('MenuHeld', 'MENU_HELD'), ('Stick', 'STICK')):
         assert re.search(rf'\bk{name} = 1u << (\d)', hands).group(1) == re.search(rf'PSVR2_BTN_{theirs} = 1u << (\d)', lib).group(1), name
     print('PASS: the Sense controllers: their buttons, the sword over the shoulder, strikes, the shield, things taken and thrown, aiming')
 if __name__ == '__main__':

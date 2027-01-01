@@ -57,7 +57,7 @@ inline constexpr Action menus[] = {
 namespace sense {
 inline constexpr Mark cross{kSense, 673, 358, 18, "Cross"}, circle{kSense, 659, 299, 18, "Circle"}, square{kSense, 327, 358, 18, "Square"}, triangle{kSense, 342, 299, 18, "Triangle"},
     left{kSense, 282, 312, 32, "Left stick"}, right{kSense, 718, 312, 32, "Right stick"}, l3{kSense, 282, 312, 32, "L3"}, r3{kSense, 718, 312, 32, "R3"},
-    create{kSense, 243, 277, 18, "Create"}, options{kSense, 757, 277, 18, "Options"},
+    options{kSense, 757, 277, 18, "Options"},
     l1{kGrips, 200, 387, 32, "L1"}, r1{kGrips, 800, 387, 32, "R1"}, l2{kGrips, 283, 311, 40, "L2"}, r2{kGrips, 717, 311, 40, "R2"};
 inline constexpr Action playing[] = {
     {"Walk and run", "Left stick", "The further you push it, the faster Link goes. In first person he goes where you look.", {left}},
@@ -88,8 +88,8 @@ inline constexpr Action items[] = {
 };
 inline constexpr Action menus[] = {
     {"Pause", "Options", "Opens the game's own menu.", {options}},
-    {"Map", "Create", "Opens the map.", {create}},
-    {"These settings", "Create + Options", "Press both together, also while you play.", {create, options}},
+    {"Map", "L3 + Options", "Hold the left stick down and press Options.", {l3, options}},
+    {"These settings", "Options, held", "Hold it for a second, also while you play.", {options}},
     {"Straight ahead", "L3 + R3", "Click both sticks. Where you look at that moment is straight ahead from then on.", {l3, r3}},
     {"Other view", "L3 + R3, held", "Hold both sticks for most of a second to change between third person and first person.", {l3, r3}},
 };

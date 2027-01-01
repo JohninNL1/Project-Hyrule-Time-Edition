@@ -65,8 +65,9 @@ enum {
     PSVR2_BTN_B = 1u << 3,       /* circle (right) */
     PSVR2_BTN_X = 1u << 4,       /* square (left) */
     PSVR2_BTN_Y = 1u << 5,       /* triangle (left) */
-    PSVR2_BTN_MENU = 1u << 6,    /* options (right) / create (left) */
+    PSVR2_BTN_MENU = 1u << 6,    /* options (right), pressed shortly. Create (left) is the console's: never a button here */
     PSVR2_BTN_STICK = 1u << 7,   /* L3 / R3 */
+    PSVR2_BTN_MENU_HELD = 1u << 8, /* options (right), once it has been held for a second */
 };
 
 typedef struct {
@@ -204,7 +205,7 @@ typedef struct {
 int psvr2_hands_supported(void);     /* the library is present (per firmware) */
 void psvr2_hands_enable(int on);     /* start/stop tracking (opens the cameras) */
 int psvr2_hand_joints(int side, uint64_t time_us, psvr2_hand *out);
-/* 1 once after a menu button was held for a second (the recentre gesture). */
+/* 1 once after the DualSense's Options was held for a second (the recentre gesture). */
 int psvr2_take_recenter(void);
 /* Averages (ms) since the last call: begin nap, BeginFrame, display ahead, display step. */
 void psvr2_take_pace(float out[4]);

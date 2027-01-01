@@ -76,6 +76,9 @@ def menu():
     with tempfile.TemporaryDirectory() as app:
         exec(line[1], {'os': os, 'ROOT': str(ROOT), 'app': app, 'loading_assets': runpy.run_path(str(ROOT / 'ps5/loading_assets.py'))})
         assert (Path(app) / 'loading/controllers.rgba').stat().st_size == 16 + 1600 * 960 * 4 * 4
+    # Create is the console's own button, for its menu of pictures and films: nothing we tell a player to press is on it
+    for told in ('gpu/headset/button_guide.h', 'docs/headset.md', 'docs/menu-settings.md', 'README.md'):
+        for line in (ROOT / told).read_text().splitlines(): assert not re.search(r'"Create|\*\*Create\*\*|Create \+|\+ Create', line), (told, line[:160])
     credits = (ROOT / 'docs/credits.md').read_text(); assert 'AHarmlessPotato' in credits and 'creativecommons.org/licenses/by/4.0' in credits   # (its licence asks for the name)
 def main():
     if not os.environ.get('GUIDE_PAGES_ONLY'): menu()

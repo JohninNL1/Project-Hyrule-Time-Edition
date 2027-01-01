@@ -13,7 +13,7 @@
 namespace headset {
 
 // A hand's buttons (third_party/psvr2/psvr2.h PSVR2_BTN_*)
-constexpr uint32_t kTrigger = 1u << 0, kGrip = 1u << 1, kA = 1u << 2, kB = 1u << 3, kX = 1u << 4, kY = 1u << 5, kMenu = 1u << 6, kStick = 1u << 7;
+constexpr uint32_t kTrigger = 1u << 0, kGrip = 1u << 1, kA = 1u << 2, kB = 1u << 3, kX = 1u << 4, kY = 1u << 5, kMenu = 1u << 6, kStick = 1u << 7, kMenuHeld = 1u << 8;
 // The pad's (host/ps5/platform.h PAD_*)
 constexpr uint32_t kPadL3 = 0x2, kPadR3 = 0x4, kPadOptions = 0x8, kPadUp = 0x10, kPadRight = 0x20, kPadDown = 0x40, kPadLeft = 0x80, kPadL1 = 0x400, kPadR1 = 0x800,
                    kPadTriangle = 0x1000, kPadCircle = 0x2000, kPadCross = 0x4000, kPadSquare = 0x8000, kPadTouch = 0x100000, kPadL2 = 0x100, kPadR2 = 0x200;
@@ -62,7 +62,7 @@ public:
             kept_[i] &= b;
         }
         playing_ = d.playing;
-        faces(h, o), small_buttons(now, o), clicks(h, d, now, o);
+        faces(h, o), small_buttons(d, now, o), clicks(h, d, now, o);
         ahead(head);
         for (int i = 0; i < 2; i++) follow(i, h[i], head, now);
         for (int i = 0; i < 2; i++)
@@ -90,7 +90,7 @@ private:
     } side_[2];
     enum class Click { None, Wait, Items, Quick, Both, Over } click_ = Click::None;
     uint32_t down_[2]{}, pressed_[2]{}, kept_[2]{}, silent_ = 0;
-    uint64_t before_ = 0, tapped_[2]{}, small_until_[2]{}, both_until_ = 0, clicked_ = 0, pushed_ = 0, arrow_from_ = 0, sprint_until_ = 0, struck_ = 0, strike_until_ = 0, act_from_ = 0, act_until_ = 0, push_until_ = 0;
+    uint64_t before_ = 0, small_until_ = 0, settings_until_ = 0, clicked_ = 0, pushed_ = 0, arrow_from_ = 0, sprint_until_ = 0, struck_ = 0, strike_until_ = 0, act_from_ = 0, act_until_ = 0, push_until_ = 0;
     float step_ = 0, fwd_[2]{0, -1}, push_[2]{}, aimed_[4]{}, rate_[3]{};
     bool playing_ = false, latched_ = false, chose_ = false, walks_ = false, arrows_ = false, armed_ = false, aiming_ = false;
     uint32_t arrow_ = 0, way_ = 0;
@@ -106,16 +106,14 @@ private:
         if (h[0].there) o.l2 = h[0].trigger, o.left[0] = h[0].stick[0], o.left[1] = h[0].stick[1];
         if (h[1].there) o.r2 = h[1].trigger, o.right[0] = h[1].stick[0], o.right[1] = h[1].stick[1];
     }
-    /// Options: pause; Create: the map (a DualSense's touchpad); both within a fifth of a second: our settings menu
-    void small_buttons(uint64_t now, HandsPad& o) {
-        for (int i = 0; i < 2; i++)
-            if (pressed_[i] & kMenu) tapped_[i] = now;
-        if (tapped_[0] && tapped_[1]) both_until_ = now + 150000, tapped_[0] = tapped_[1] = 0;
-        for (int i = 0; i < 2; i++)
-            if (tapped_[i] && now - tapped_[i] > 200000) small_until_[i] = now + 100000, tapped_[i] = 0;
-        if (now < both_until_) o.buttons |= kPadL1 | kPadR1 | kPadTouch;
-        if (now < small_until_[0]) o.buttons |= kPadTouch;
-        if (now < small_until_[1]) o.buttons |= kPadOptions;
+    /// Options: pause, or the map while the left stick is held down (clicks); held for a second: our settings menu. The left one's small button, Create, is the
+    /// console's own for its pictures and films: no game gets to use it
+    void small_buttons(const Doing& d, uint64_t now, HandsPad& o) {
+        const bool map = d.playing && click_ == Click::Items && (down_[0] & kStick);
+        if ((pressed_[1] & kMenu) && !map) small_until_ = now + 100000;
+        if (pressed_[1] & kMenuHeld) settings_until_ = now + 150000;
+        if (now < small_until_) o.buttons |= kPadOptions;
+        if (now < settings_until_) o.buttons |= kPadL1 | kPadR1 | kPadTouch;
     }
     void close(bool held) { click_ = held ? Click::Over : Click::None, latched_ = chose_ = arrows_ = false; }
     /// The sticks' clicks. In play the left one is the row of items (the game's R, turned with the left stick) and the right one the quick menu (its L, pointed
@@ -160,6 +158,7 @@ private:
         if (click_ == Click::Items) {   // (the right stick then: up the mask or the Lens of Truth, down the boots, which the game has on two arrows)
             const float y = o.right[1];
             o.right[0] = o.right[1] = 0;
+            if (!arrow_ && own && (pressed_[1] & kMenu)) arrow_ = kPadTouch, arrow_from_ = now + 50000, arrows_ = true;   // (and Options: the map)
             if (!arrow_ && std::fabs(y) > .7f) arrow_ = y > 0 ? kPadUp : kPadDown, arrow_from_ = now + 50000, arrows_ = true;   // (the row is let go first)
             if (arrow_ && now >= arrow_from_ && now < arrow_from_ + 100000) o.buttons |= arrow_;
             if (arrow_ && now >= arrow_from_ + 100000 && std::fabs(y) < .3f) arrow_ = 0;
