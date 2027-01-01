@@ -7,7 +7,7 @@ Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a
 
 - **4K at 60** on a base PS5 or a Slim. The game draws 40 frames a second, and they are made up to an even 60. The PS5's own upscaler (QSSR) scales them to 4K.
 - **4K at 30** with AMD FSR 4, without anything from your PS5.
-- **PS VR2, in the same title** (new, and still being tested). Put the headset on while you play and the world is round you, in third or first person. Take it off and you play on the TV again. It needs QSSR too. [The headset](docs/headset.md)
+- **PS VR2, in the same title** (new, and still being tested). Put the headset on while you play and the world is round you, in third or first person. Take it off and you play on the TV again. Play with the DualSense or with the headset's own controllers, with the sword over your shoulder and Link's hands where yours are. It needs QSSR too. [The headset](docs/headset.md)
 - **PS5 Pro: experimental and not tested on a console.** There the title uses the Pro's own upscaler (PSSR) in place of QSSR. If you try it, please [say how it went](https://github.com/JohninNL1/Project-Hyrule-Time-Edition/issues).
 - **It starts in seconds.** All shaders are prepared on your computer, so the PS5 never has to.
 - **DualSense:** motion controls, HD rumble, your hearts on the light bar, trigger tension for the bow, the hookshot and the fishing rod, and sounds from the controller's speaker: all on from the start. Its microphone for the ocarina is off until you turn it on in the settings.

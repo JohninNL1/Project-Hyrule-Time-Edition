@@ -1218,6 +1218,7 @@ void psvr2_get_controller(int side, uint64_t time_us, psvr2_controller *c)
 {
     memset(c, 0, sizeof *c);
     c->pose.quat[3] = 1;
+    c->sight = -1;
     if (side < 0 || side > 1)
         return;
 #ifdef GVR_ROOM_APP
@@ -1249,6 +1250,7 @@ void psvr2_get_controller(int side, uint64_t time_us, psvr2_controller *c)
                 memcpy(pos, res + 0x60, 12);
                 memcpy(quat, res + 0x70, 16);
                 memcpy(&quality, res + 0x1c, 4);
+                c->sight = sense_quality_says(quality) ? quality : -1;
 #ifdef GVR_ROOM_APP
                 if (room_request) {
                     const float n=quat[0]*quat[0]+quat[1]*quat[1]+quat[2]*quat[2]+quat[3]*quat[3];

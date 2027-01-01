@@ -40,12 +40,16 @@ void headset_world_report();
 int menu_vr_view();
 /// How the right stick turns the player at his eyes: 0 in steps, else smoothly, so many degrees a second
 int menu_vr_turning();
+/// Whether the Sense controllers press buttons by what the player's hands do
+bool menu_vr_gestures();
 /// The other view from now on, and at the next start
 void menu_vr_view_next();
 /// The VR picture row's (host/ps5_vr_picture.h): the game's pictures a second while it is worn; under 60 others are made between them
 int menu_vr_held();
 /// The presenter's, for each of its pictures: what the 3D's size changes with it, when the headset is put on or taken off or another picture is chosen
 void menu_vr_tick();
+/// vk_replay.cpp's: this thread's reads of the game's uniform memory from addr on find these bytes for now, and not what is there (vk_draw.cpp own_arms); n 0: nothing of it any more
+void ub_alter(uint64_t addr, const void* bytes, uint64_t n);
 /// vk_replay.cpp's: cmd sent behind all that was sent before, by the thread that makes the submits (dev.present_mu held)
 bool headset_send(VkCommandBuffer cmd);
 }   // namespace mkwvk

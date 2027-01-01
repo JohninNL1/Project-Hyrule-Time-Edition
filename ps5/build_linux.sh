@@ -168,6 +168,12 @@ else
     rm -rf -- "$romfs"
     printf '%s\n' "$mark $drawn" > "$assets/.done"
 fi
+# (the player's hands in the PS VR2; without this file the game is built all the same, and Link's hands stay with Link)
+if "$python" -I -X utf8 nx2/link_arms.py --game "$game" --assets "$assets" --mark "$mark" > "$logs/link-arms.log" 2>&1; then
+    note "Link's arms for the headset are there"
+else
+    note "warning: Link's arms for the headset were not made (the log: $logs/link-arms.log)"
+fi
 
 step "the PS5 shaders and driver cache, prepared on this PC"
 if [[ -z ${PS5_PREPARED_CACHE:-} ]]; then
@@ -199,6 +205,8 @@ title="$staging/$TITLE_ID"
 
 step "the title folder"
 cp -- "$assets/hyrule_shaders.bin" "$title/"
+rm -f -- "$title/hyrule_arms.bin"
+[[ ! -f $assets/hyrule_arms.bin ]] || cp -- "$assets/hyrule_arms.bin" "$title/"
 # The historical state list is preparation input on the PC; the console uses the prepared mapping.
 rm -f -- "$title/hyrule_pipeline_states_shipped.bin"
 rm -rf -- "$title/prompts" "$title/mods"

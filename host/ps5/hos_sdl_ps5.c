@@ -278,7 +278,7 @@ void hos_sdl_pad_close(void *pad) {
     (void)pad_motion(false);
     pad_sensors = 0;
 }
-int hos_sdl_pad_connected(void *pad) { (void)pad; return (pad_players() & 1) != 0; }
+int hos_sdl_pad_connected(void *pad) { (void)pad; return pad_playing(); }
 void hos_sdl_pads_update(void) {
     pad_poll(&pad_now);
     /* A disconnect shorter than pad_sdl's scan still resets the hardware sensors. */
@@ -330,7 +330,7 @@ static int gyro_allowed(void) {
 static int sensor_type(int type) { return type == HOS_SDL_SENSOR_ACCEL || type == HOS_SDL_SENSOR_GYRO; }
 int hos_sdl_pad_has_sensor(void *pad, int type) {
     (void)pad;
-    return sensor_type(type) && gyro_allowed() && (pad_players() & 1) != 0;
+    return sensor_type(type) && gyro_allowed() && pad_playing();
 }
 int hos_sdl_pad_sensor_enable(void *pad, int type, int on) {
     (void)pad;
@@ -344,7 +344,7 @@ int hos_sdl_pad_sensor_enable(void *pad, int type, int on) {
 }
 int hos_sdl_pad_sensor(void *pad, int type, float *data, int n) {
     (void)pad;
-    if (!data || n < 3 || !sensor_type(type) || !(pad_sensors & 1 << type) || !(pad_players() & 1) || !pad_now.motion_valid) return 0;
+    if (!data || n < 3 || !sensor_type(type) || !(pad_sensors & 1 << type) || !pad_playing() || !pad_now.motion_valid) return 0;
     const float *const v = type == HOS_SDL_SENSOR_ACCEL ? pad_now.accel : pad_now.gyro;
     const float scale = type == HOS_SDL_SENSOR_ACCEL ? 9.80665f : 1.0f;   /* (G to SDL's m/s^2; rad/s as SDL has them) */
     for (int i = 0; i < 3; i++) data[i] = v[i] * scale;

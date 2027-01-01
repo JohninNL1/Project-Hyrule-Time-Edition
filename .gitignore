@@ -15,6 +15,7 @@ hyrule-builder
 *.[fF][gG][wW]
 # Owner-derived prepared release banks and their completion records.
 prepared/
+hyrule_arms.bin
 hyrule_programs*.bin
 hyrule_programs*.idx
 hyrule_driver.pack*

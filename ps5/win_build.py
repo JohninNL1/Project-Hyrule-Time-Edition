@@ -287,6 +287,12 @@ def main():
         rmtree(romfs)
         with open(adone, "w") as f:
             f.write(mark + " " + drawn + "\n")
+    # (the player's hands in the PS VR2; without this file the game is built all the same, and Link's hands stay with Link)
+    with open(os.path.join(ROOT, "work", "logs", "link-arms.log"), "w", newline="\n") as f:
+        r = subprocess.run([python, "-I", "-X", "utf8", "nx2/link_arms.py", "--game", game, "--assets", assets, "--mark", mark], stdout=f,
+                           stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+    note("Link's arms for the headset are there" if r.returncode == 0 else
+         "warning: Link's arms for the headset were not made (the log: work/logs/link-arms.log)")
 
     prepared=env.get("PS5_PREPARED_CACHE")
     if not prepared:
@@ -319,6 +325,9 @@ def main():
 
     step("the title folder")
     shutil.copyfile(os.path.join(assets, "hyrule_shaders.bin"), os.path.join(title, "hyrule_shaders.bin"))
+    rmtree(os.path.join(title, "hyrule_arms.bin"))
+    if os.path.isfile(os.path.join(assets, "hyrule_arms.bin")):
+        shutil.copyfile(os.path.join(assets, "hyrule_arms.bin"), os.path.join(title, "hyrule_arms.bin"))
     shipped = os.path.join(title, "hyrule_pipeline_states_shipped.bin")
     if os.path.exists(shipped):
         os.remove(shipped)

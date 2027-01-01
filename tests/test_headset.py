@@ -290,8 +290,11 @@ int main() {
 SESSION = r'''
 #include "gpu/headset/headset.h"
 #include "gpu/headset/world.h"
+#include "gpu/headset/hands.h"
+#include "host/headset_hands.h"
 #include "psvr2.h"
 #include <atomic>
+#include <mutex>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -310,7 +313,22 @@ extern "C" void hos_headset_stick(float* x, float* y, int lock);
 extern "C" int hos_headset_first(void);
 extern "C" void hos_headset_link(const float place[3], int child, int aims);
 extern "C" void hos_headset_look(float* x, float* y, int lock);
+extern "C" int hos_headset_hands(struct headset_hands* h);
+namespace headset { bool first_arms(); bool arms_load(const char*) { return true; } void arms_report() {} }
+extern "C" void hos_headset_doing(uint32_t state, uint32_t drawn);
+extern "C" int hos_headset_put_away(void);
+extern "C" void hos_headset_rumble(float how);
+static psvr2_controller sense[2]; static std::mutex sense_lock; static std::atomic<int> polls{0}, recentre{0}; static std::atomic<float> shaken[2];
+static void holds(int side, uint32_t buttons, float x, float y, float z, int sight = 9) {   // (from the head, the way the player looked ahead: .1 to the left)
+    std::lock_guard g(sense_lock); psvr2_controller& c = sense[side]; c = {}; c.connected = c.tracked = c.source = 1, c.sight = sight, c.buttons = buttons, c.pose.quat[1] = std::sin(.05f), c.pose.quat[3] = std::cos(.05f);
+    c.pose.pos[0] = x * std::cos(.1f) + z * std::sin(.1f), c.pose.pos[1] = 1.5f + y, c.pose.pos[2] = z * std::cos(.1f) - x * std::sin(.1f);
+}
+static void off(int side) { std::lock_guard g(sense_lock); sense[side] = {}; }
 extern "C" {
+void psvr2_poll(void) { assert(output); polls++; }
+void psvr2_get_controller(int side, uint64_t, psvr2_controller* c) { assert(output); std::lock_guard g(sense_lock); *c = sense[side]; }
+int psvr2_haptic(int side, float how, float) { assert(output); shaken[side] = how; return 0; }
+int psvr2_take_recenter(void) { return recentre.exchange(0); }
 uint64_t psvr2_now_us(void) { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int psvr2_wear_sensor(void) { calls++; assert(plugged || opened); opened = 1; return worn; }
 void psvr2_set_dualsense(int) {}
@@ -389,6 +407,7 @@ int main(int argc, char**) {
         const headset::Lens l = headset::lens_of(t0.tangents);
         float p[16]{}, vp[16]{}; p[0] = 1 / l.x, p[5] = 1 / l.y, p[10] = -1.0002f, p[11] = -.2f, p[14] = -1;
         for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) for (int j = 0; j < 4; j++) vp[i * 4 + k] += p[i * 4 + j] * (j < 3 ? a[j * 4 + k] : float(k == 3));
+        static float P[16]; std::copy(p, p + 16, P);
         headset::Sample s; assert(headset::find(p, vp, &s) && std::fabs(2 * std::asin(s.t.q[0][1]) - .4f) < .01f && s.at_us);
         // first person: the camera is at Link's eyes, turned by the right stick, which the game does not get then; forward is where the player looks
         {
@@ -418,6 +437,37 @@ int main(int argc, char**) {
             sx = .9f; hos_headset_look(&sx, &sy, 0); assert(sx == .9f);
             headset::first_person(false); hos_headset_link(feet, 1, 0); assert(!hos_headset_first() && hos_headset_world(cam, link, m) && std::fabs(at(0) - 5) < .1f);
         }
+        // the Sense controllers: the game's pad, and what the player's hands do
+        {
+            headset_hands p{}; float m[12]; const float feet[3] = {50, 20, 30}; assert(polls > 0 && !hos_headset_hands(&p) && !hos_headset_first());   // (none is switched on)
+            const auto play = [&](uint32_t state, uint32_t drawn, auto f) { return soon([&] { draw(); hos_headset_link(feet, 1, 0), hos_headset_doing(state, drawn); assert(hos_headset_world(cam, link, m)); return hos_headset_hands(&p) && f(); }); };
+            holds(1, PSVR2_BTN_A, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadCross; }));
+            assert(hos_headset_first());   // (what Link does is asked for in third person too, for the hands)
+            holds(1, PSVR2_BTN_GRIP, .25f, -.5f, -.1f); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadR1; }));   // (no world: R1)
+            holds(1, 0, .2f, -.08f, .12f), holds(0, 0, -.25f, -.5f, -.3f); assert(play(0, 0, [&] { return !p.buttons; })); for (int i = 0; i < 20; i++) play(0, 0, [] { return true; }), std::this_thread::sleep_for(4ms);
+            holds(1, PSVR2_BTN_GRIP, .2f, -.08f, .12f, 3); assert(play(0, 0, [&] { return p.buttons == headset::kPadSquare && shaken[1] > 0; })); assert(!hos_headset_put_away() && shaken[0] == 0); for (int i = 0; i < 75; i++) play(0, 0, [] { return true; }), std::this_thread::sleep_for(4ms);
+            holds(1, 0, .2f, -.08f, .12f); assert(play(0x408, 0x11, [&] { return !p.buttons && shaken[1] == 0; })); for (int i = 0; i < 20; i++) play(0x408, 0x11, [] { return true; }), std::this_thread::sleep_for(4ms);   // (seen open again, or the next press is none)
+            holds(1, PSVR2_BTN_GRIP, .2f, -.08f, .12f); assert(play(0x408, 0x11, [] { return hos_headset_put_away() == 1; })); assert(!hos_headset_put_away());
+            holds(1, 0, .25f, -.5f, -.3f), holds(0, PSVR2_BTN_GRIP, -.25f, -.5f, -.3f); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL2 && p.l2 == 1; }));
+            headset::hands(false, false); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL1 && p.l2 == 0; })); headset::hands(true, false);   // (gestures off: a pad)
+            holds(0, 0, -.25f, -.5f, -.3f); { std::lock_guard g(sense_lock); sense[0].stick[1] = 1; } headset::hands(true, true); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadUp; })); headset::hands(true, false);
+            // the game's rumble is felt in both hands, and ends; and the held Options button puts the picture in front again
+            hos_headset_rumble(.5f); assert(soon([] { return shaken[0] == .5f && shaken[1] == .5f; })); hos_headset_rumble(0); assert(soon([] { return shaken[0] == 0 && shaken[1] == 0; }));
+            yaw = .3f, recentre = 1; assert(soon([] { draw(); return std::fabs(turned) < .01f; })); yaw = .1f, recentre = 1; assert(soon([] { draw(); return std::fabs(turned) < .01f; }));
+            // from Link's eyes the player's hands are in the world with the picture's camera, each at its grip; behind Link, aiming or without a hand they are not
+            {
+                holds(1, 0, .25f, -.5f, -.3f), holds(0, 0, -.25f, -.5f, -.3f); headset::Sample s; const auto newest = [&] { float cam_m[12]; assert(hos_headset_world(cam, link, cam_m)); float vp[16]{}; for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) for (int j = 0; j < 4; j++) vp[i * 4 + k] += P[i * 4 + j] * (j < 3 ? cam_m[j * 4 + k] : float(k == 3)); return headset::find(P, vp, &s); };
+                assert(play(0x408, 0x11, [&] { return newest() && s.id; })); assert(!s.arms && !headset::first_arms());
+                headset::first_person(true); assert(play(0x408, 0x11, [&] { return newest() && s.arms && s.stance.hand[0].there && s.stance.hand[1].there; })); assert(headset::first_arms() && s.drawn == 0x11 && s.sword == 1 && s.stance.age == 0 && s.feet[0] == 50);
+                const float* head = s.stance.head.pos; const float* r = s.stance.hand[1].at.pos; float e[3]; for (int k = 0; k < 3; k++) e[k] = -(s.view[k] * s.view[3] + s.view[4 + k] * s.view[7] + s.view[8 + k] * s.view[11]);
+                for (int k = 0; k < 3; k++) assert(std::fabs(head[k] - e[k]) < 1e-3f); float in[3]{}; for (int row = 0; row < 3; row++) for (int k = 0; k < 3; k++) in[row] += s.view[row * 4 + k] * (r[k] - e[k]); assert(std::fabs(in[0] - .25f) < .06f && std::fabs(in[1] + .5f) < .02f && std::fabs(in[2] + .3f) < .06f);
+                const float front[3] = {0, 0, -1}; float d[3]; headset::rotate(s.stance.hand[1].at.quat, front, d); assert(std::fabs(d[1] - .53f) < .01f);
+                hos_headset_link(feet, 1, 1); float cam_m[12]; assert(hos_headset_world(cam, link, cam_m)); assert(soon([] { return !headset::first_arms(); })); hos_headset_link(feet, 0, 0); assert(play(0, 0, [&] { return newest() && s.arms; }));
+                off(0), off(1); assert(soon([&] { hos_headset_link(feet, 1, 0); return newest() && !s.arms; })); headset::first_person(false); holds(1, 0, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) != 0; }));
+            }
+            off(0), off(1); assert(soon([&] { return !hos_headset_hands(&p); }) && !hos_headset_first());
+            holds(1, PSVR2_BTN_A, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) != 0; }));   // (and it stays on, for the headset taken off below)
+        }
         // the game stands still (a stall, a slow place): the eyes go on, each picture for where the head is then
         world = true; const int dark = blacks, n = submits; assert(soon([] { return painted > 3 && last > 0; }));
         for (int i = 0; i < 20; i++) { yaw = .1f + .02f * i; std::this_thread::sleep_for(20ms); }
@@ -434,7 +484,7 @@ int main(int argc, char**) {
         yaw = .1f; assert(soon([] { draw(); return std::fabs(turned) < .01f && last > 0; }));
     }
     // taken off: the TV alone; put on again: the same buffers
-    given = false; worn = 0; assert(soon([] { return !output && !headset::active(); })); assert(draw() < 0); { const int a = asked; std::this_thread::sleep_for(50ms); assert(asked == a); }
+    given = false; worn = 0; assert(soon([] { return !output && !headset::active(); })); assert(draw() < 0); { headset_hands p; assert(!hos_headset_hands(&p)); } { const int a = asked; std::this_thread::sleep_for(50ms); assert(asked == a); }
     worn = 1; assert(soon([] { draw(); return last > 0 && output; })); assert(!given && outputs == 2);
     // unplugged while worn
     worn = -1, plugged = 0; assert(soon([] { return !output && !opened; })); { const int c = calls; std::this_thread::sleep_for(150ms); assert(calls == c); }
@@ -455,6 +505,7 @@ def run(cxx, code, *more, defines=(), env=None):
         r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, env=dict(os.environ, **(env or {})))
         assert not r.returncode, r.stdout + r.stderr[-3000:]
         print(r.stdout.strip())
+        return r.stderr
 FOLDER = r'''
 #include "host/ps5/game_folder.h"
 #include <cassert>
@@ -625,6 +676,16 @@ def own_head():
     text = (ROOT / 'gpu/vk/vk_draw.cpp').read_text(); check = between(text, 'static bool own_head(', '\n}\n'); draw = between(text, '\nvoid draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {', '\n}\n')
     assert check.index('headset::own_eyes()') < check.index('headset::head_points(') < check.index('temporal_scene_size(') < check.index('headset::is_link(')
     assert draw.index('own_head(s, d)') < draw.index('draw_run_next(') and 'run_of_thread().on = false' in draw[:draw.index('draw_run_next(')]
+def own_arms():
+    # with the player's hands in it: Link's arms get bone matrices of their own in the scene's passes alone, for the picture and for its motion, and no draw after one takes them over
+    text = (ROOT / 'gpu/vk/vk_draw.cpp').read_text(); ask = between(text, 'static int own_arms(', '\n}\n'); draw = between(text, '\nvoid draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {', '\n}\n'); bank = between(text, '\nVkDescriptorBufferInfo uniform_range(', '\n}\n')
+    assert ask.index('headset::arms_may(') < ask.index('temporal_scene_size(') < ask.index('headset::is_link(') < ask.index('headset::arms_piece(')
+    assert draw.index('own_head(s, d)') < draw.index('own.begin(s, d, cb)') < draw.index('draw_run_next(') and 'if (own.gone) return;' in draw and re.search(r'if \(DrawRun& draw_run = run_of_thread\(\); !own\.ours && \(draw_run\.on', draw)
+    assert re.search(r'if \(!own\.ours && !d\.mesh && !d\.indirect [^\n]*\{\n(?:[^\n]*\n){1,3}?\s+draw_run_begin\(', draw) and draw.index('own.ours && own_piece().piece.kept') < draw.index('bind_index(cmd, ib.buffer, ib.offset, itype);', draw.index('} else if (d.indexed) {'))
+    scope = between(text, 'struct OwnDraw {', '\n};\n'); ends = scope[scope.index('~OwnDraw()'):]; assert 'ub_alter(0, nullptr, 0)' in ends and 'desc.valid = false' in ends and 'desc.valid = false' in scope[:scope.index('~OwnDraw()')] + scope[scope.index('void begin('):]
+    assert bank.index('own_pieces_now.load(') < bank.index('ub_overlay(u.addr') and 'motion_thread_now && !here &&' in between(text, 'static bool motion_later(', '\n}\n')
+    read = between((ROOT / 'gpu/vk/vk_replay.cpp').read_text(), '\nbool ub_read(', '\n}\n'); assert read.index('ub_altered_now.load(') < read.index('ub_word_hit(')
+    assert '"arms.cpp"' in (ROOT / 'ps5/build.py').read_text() and 'headset::arms_load((game_folder_path() + "hyrule_arms.bin").c_str())' in (ROOT / 'gpu/headset/present.cpp').read_text()
 def first_in_line():
     # the headset's thread is before the game's hundred: a late picture is felt, and it sleeps nearly all the time
     text = (ROOT / 'gpu/headset/session.cpp').read_text(); start = between(text, '\nvoid start() {', '\n}\n')
@@ -643,7 +704,11 @@ def menu():
     # how the right stick turns the player at Link's eyes: in steps, unless the player chose smoothly; then the Camera speed row has the speed
     assert re.search(r'\{TAB_GAMEPLAY, "VR turning", &vr_turning, 0, 1, 1, tx_vr_turning,(?:[^{}]|\n)*?,\s+nullptr, false, true\}', table) and 'int vr_turning = 0;' in text
     assert 'v == &vr_turning' in between(text, 'bool vr_row(const int* v) {', '}\n') and 'return vr_turning ? opts.camera_speed : 0;' in between(text, 'int menu_vr_turning() {', '}\n')
+    # the Sense controllers' gestures: on unless the player turns them off; our own menu has no use for a stick, so the hands are told when it is open
+    assert re.search(r'\{TAB_GAMEPLAY, "VR gestures", &vr_gestures, 0, 1, 1, tx_onoff,(?:[^{}]|\n)*?,\s+nullptr, false, true\}', table) and 'int vr_gestures = 1;' in text
+    assert 'v == &vr_gestures' in between(text, 'bool vr_row(const int* v) {', '}\n') and 'return vr_gestures != 0;' in between(text, 'bool menu_vr_gestures() {', '}\n')
     record = between(present, 'void headset_record(', '\n}\n')
+    assert 'headset::hands(menu_vr_gestures(), menu_is_open());' in record
     assert 'headset::turning(float(menu_vr_turning()));' in record
     assert record.index('menu_vr_tick();') < record.index('if (!o.ok')
     assert record.index('if (headset::view_asked()) menu_vr_view_next();') < record.index('headset::first_person(menu_vr_view() != 0)')
@@ -673,12 +738,16 @@ def main():
     run(cxx, BETWEEN)
     run(cxx, FOLDER)
     host(cxx)
-    run(cxx, SESSION, ROOT / 'gpu/headset/session.cpp', defines=('-DHYRULE_HEADSET', '-DHEADSET_TEST_USB'))
+    said = run(cxx, SESSION, ROOT / 'gpu/headset/session.cpp', defines=('-DHYRULE_HEADSET', '-DHEADSET_TEST_USB'), env={'HEADSET_LOG': '1'})
+    # what the hands did is in the log, for a play test: where a hand was as its button closed and what came of it, and how long the cameras did not see one
+    assert re.search(r"right hand closed 0\.\d\d beside, -0\.0\d up, 0\.\d\d behind the eyes \(sight 3, Link 0, drawn 0\): the sword", said) and ': all put away' in said and re.search(r'left hand closed .*: the shield', said), said[-3000:]
+    assert re.search(r'right hand out of sight for \d+\.\d s from 0\.\d+ beside', said), said[-3000:]
     renderer()
     one_build()
     pictures(cxx)
     between_two()
     own_head()
+    own_arms()
     first_in_line()
     menu()
     files()

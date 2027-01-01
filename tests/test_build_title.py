@@ -474,6 +474,7 @@ case "$*" in
     *'import capstone'*) exit 0 ;;
     *'nx2/prompt_assets.py --stamp') echo fixture-stamp; exit 0 ;;
     *'nx2/nup.py'*' --only romfs '*) mkdir -p work/romfs-extract/game/romfs; exit 0 ;;
+    *'nx2/link_arms.py --game '*' --assets '*) printf 'his arms' > work/assets/hyrule_arms.bin; exit 0 ;;
     *'nx2/prompt_assets.py --romfs '*' --fixed ps5') mkdir -p work/assets/prompts/ps5; printf 'drawn again' > work/assets/prompts/ps5/Common.bntx.zs; exit 0 ;;
     *'ps5/prepare_cache.py'*) printf '%s\n' "$PS5_DIST/fixture-prepared" > work/logs/prepared-cache.path; exit 0 ;;
     *'ps5/prepared_cache.py'*) exit 0 ;;
@@ -502,6 +503,7 @@ cp "$PS5_LOSSLESS_PACK" "$app/lossless.spvpack"
         self.assertEqual((out / "PPSA93339/hyrule_shaders.bin").read_text(), "existing seed")
         for name, value in markers.items():
             self.assertEqual((self.root / name).read_text(), value)
+        self.assertEqual((out / "PPSA93339/hyrule_arms.bin").read_text(), "his arms")
         prompts = out / "PPSA93339/prompts"   # (the finished pictures alone, not what a PC makes them from)
         self.assertEqual([str(f.relative_to(prompts)) for f in prompts.rglob("*") if f.is_file()], ["ps5/Common.bntx.zs"])
         # pictures drawn by an older version: they are made again, the shader list stays (the stand-in knows no step that makes one)

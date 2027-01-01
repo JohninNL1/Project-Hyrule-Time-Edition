@@ -2180,10 +2180,27 @@ uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, uint64_t (*alloc)(
     return at;
 }
 
+#ifdef HYRULE_HEADSET
+struct UbAltered { uint64_t addr = 0, n = 0; const uint8_t* bytes = nullptr; };
+static UbAltered& ub_altered() { static thread_local UbAltered a; return a; }
+static std::atomic<int> ub_altered_now{0};   // (how many threads have any: nearly always none)
+void ub_alter(uint64_t addr, const void* bytes, uint64_t n) {
+    UbAltered& a = ub_altered();
+    ub_altered_now.fetch_add(int(n != 0) - int(a.n != 0), std::memory_order_relaxed);
+    a = {addr, n, (const uint8_t*)bytes};
+}
+#endif
 /// Guest memory as the stream's place sees it: as it was at the submission (the capture), with the uniform updates
 /// the stream made before this place (a worker: before its segment) over it. For what the replay reads on the CPU for
 /// the GPU's sake (handles in uniform and storage buffers): the game's memory now may be its next frames'.
 bool ub_read(uint64_t addr, void* dst, uint64_t n) {
+#ifdef HYRULE_HEADSET
+    if (ub_altered_now.load(std::memory_order_relaxed))
+        if (const UbAltered& a = ub_altered(); addr >= a.addr && addr - a.addr < a.n && n <= a.n - (addr - a.addr)) {
+            std::memcpy(dst, a.bytes + (addr - a.addr), n);
+            return true;
+        }
+#endif
     const size_t lim = ub_limit ? std::min(ub_limit, ub_updates.size()) : 0;
     if (n == 4) {
         uint32_t v = 0;

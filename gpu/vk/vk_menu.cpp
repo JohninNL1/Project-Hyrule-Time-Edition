@@ -1440,7 +1440,9 @@ int vr_turning = 0;
 const char* tx_vr_turning(int v) { return v ? "Smooth" : "In steps"; }
 /// The VR picture row (host/ps5_vr_picture.h), in force while the headset is worn. HOS_HEADSET_PICTURE=<0-3> over it, for a run
 int vr_picture = HOS_VR_PICTURE_DEFAULT;
-bool vr_row(const int* v) { return v == &vr_view || v == &vr_turning || v == &vr_picture; }
+/// The VR gestures row (gpu/headset/hands.h): whether the Sense controllers press buttons by what the player's hands do, or are a pad only
+int vr_gestures = 1;
+bool vr_row(const int* v) { return v == &vr_view || v == &vr_turning || v == &vr_gestures || v == &vr_picture; }
 /// The height of the game's whole picture in this run (HOS_OUTPUT_RES: host/ps5/picture_mode.c), 0: not known
 int whole_height() {
     static const int h = [] { int w = 0, h = 0; const char* e = getenv("HOS_OUTPUT_RES"); return e && sscanf(e, "%dx%d", &w, &h) == 2 ? h : 0; }();
@@ -1749,6 +1751,9 @@ Row rows[] = {
      nullptr, false, true},
     {TAB_GAMEPLAY, "VR turning", &vr_turning, 0, 1, 1, tx_vr_turning,
      "How the right stick turns you in first person. In steps: 30 degrees a push. Smooth: as long as you hold it, for playing seated. Camera speed (Controls) sets how fast.",
+     nullptr, false, true},
+    {TAB_GAMEPLAY, "VR gestures", &vr_gestures, 0, 1, 1, tx_onoff,
+     "With the PS VR2's own controllers: L1 or R1 over your shoulder takes the sword and puts it away, a swing strikes, the other hand's L1 or R1 raises the shield, and a hand that closes low or in front takes what is there. Off: L1 and R1 are buttons only.",
      nullptr, false, true},
     {TAB_GAMEPLAY, "VR picture", &vr_picture, 0, HOS_VR_PICTURE_N - 1, 1, tx_vr_picture,
      "How the picture for the headset is made, while you wear it. The TV has the Picture mode.", hn_vr_picture, false, true},
@@ -5565,6 +5570,7 @@ int menu_vr_view() {
     return forced >= 0 ? forced : vr_view;
 }
 int menu_vr_turning() { return vr_turning ? opts.camera_speed : 0; }
+bool menu_vr_gestures() { return vr_gestures != 0; }
 void menu_vr_view_next() {
     vr_view = !vr_view;
     save();

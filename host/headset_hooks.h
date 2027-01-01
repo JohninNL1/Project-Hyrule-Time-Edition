@@ -15,11 +15,18 @@ static inline float headset_lens(float *angle) { return hos_headset_lens ? hos_h
 extern int hos_headset_fps(void) __attribute__((weak));
 static inline int headset_fps(void) { return hos_headset_fps ? hos_headset_fps() : 0; }
 static inline int headset_first(void) { return hos_headset_first && hos_headset_first(); }
+/* What Link does, for the player's hands: the game's word for his state, and what he has drawn (host/oot_gear.h). And whether the player put that away: once */
+extern void hos_headset_doing(uint32_t state, uint32_t drawn) __attribute__((weak));
+extern int hos_headset_put_away(void) __attribute__((weak));
+static inline void headset_doing(uint32_t state, uint32_t drawn) { if (hos_headset_doing) hos_headset_doing(state, drawn); }
+static inline int headset_put_away(void) { return hos_headset_put_away && hos_headset_put_away(); }
 static inline void headset_link(const float place[3], int child, int aims) { if (hos_headset_link) hos_headset_link(place, child, aims); }
 #else
 static inline int headset_world(const float eye[3], const float at[3], float view[12]) { (void)eye, (void)at, (void)view; return 0; }
 static inline float headset_lens(float *angle) { (void)angle; return 0.0f; }
 static inline int headset_first(void) { return 0; }
+static inline void headset_doing(uint32_t state, uint32_t drawn) { (void)state, (void)drawn; }
+static inline int headset_put_away(void) { return 0; }
 static inline int headset_fps(void) { return 0; }
 static inline void headset_link(const float place[3], int child, int aims) { (void)place, (void)child, (void)aims; }
 #endif

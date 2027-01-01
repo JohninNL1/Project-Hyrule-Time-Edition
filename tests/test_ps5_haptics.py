@@ -87,7 +87,7 @@ int main(int argc, char **argv) {
     CHECK(step(0, 24000) < 1500 && step(1, 24000) < 2500);   /* (no click where it begins) */
     pthread_mutex_unlock(&lock);
     /* nobody renews it: it fades, and a while later nothing is sent */
-    usleep(900000);
+    usleep(1800000);   /* (the rest is far longer here than the 50 tries of 5 ms before it gives up: on a busy computer it rested first, and never gave up) */
     const int then = grains;
     pthread_mutex_lock(&lock);
     CHECK(taped < TAPE && top(0, taped - 512, taped) == 0 && top(1, taped - 512, taped) == 0);
@@ -149,7 +149,7 @@ def main():
         source, exe = Path(td) / "t.c", Path(td) / "t"
         source.write_text(FIXTURE)
         subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-value", *thread_check(td), "-I", str(ROOT / "host"), "-DHAPTICS_RETRY_NS=200000000LL",
-                        "-DHAPTICS_REST_NS=300000000LL", str(source), str(ROOT / "host/ps5/haptics.c"), "-o", str(exe), "-lm", "-lpthread"], check=True)
+                        "-DHAPTICS_REST_NS=900000000LL", str(source), str(ROOT / "host/ps5/haptics.c"), "-o", str(exe), "-lm", "-lpthread"], check=True)
         for how, env in (("", {}), ("refused", {}), ("mode", {}), ("off", {"HOS_PS5_HAPTICS": "0"}), ("off", {"HOS_HD_RUMBLE": "0"})):
             subprocess.run([str(exe), how], check=True, timeout=60, env=env)
     print("PASS: HD rumble on the DualSense: sides, pitch, no clicks, rest, the menu's row, and the motors after every failure")

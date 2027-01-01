@@ -223,7 +223,10 @@ class DrawRuns(unittest.TestCase):
         self.assertLess(body.index('draw_run_next('), body.index('stats_tick();'))
         self.assertIn('census.kind(draw_census::kShort)', body)
         # begun only by a draw that went the whole way with its own program, not a stand-in, and read none of its targets
-        self.assertRegex(body, r'if \(!d\.mesh && !d\.indirect && \(!search_twin \|\| run_search_on\(\)\) && !samples && !p\.fallback\) \{\s+if \(prepared\) run_search_note\(original, p\);\s+draw_run_begin\(')
+        self.assertRegex(body, r'if \(!own\.ours && !d\.mesh && !d\.indirect && \(!search_twin \|\| run_search_on\(\)\) && !samples && !p\.fallback\) \{\s+if \(prepared\) run_search_note\(original, p\);\s+draw_run_begin\(')
+        # and not by one of Link's arms at the player's hands, whose matrices and triangles are its own; nor does such a draw follow in a row
+        self.assertRegex(body, r'!own\.ours && \(draw_run\.on \|\| runs_mode\(\) >= 5\)')
+        self.assertLess(body.index('if (own.ours || own.gone) run_of_thread().on = false;'), body.index('draw_run_next('))
         # the scene's camera is noted by one function, for both ways
         self.assertEqual(draw.count('temporal_note_scene_draw(at.color[0]'), 1)
         self.assertIn('note_scene_camera(s, at);', body)

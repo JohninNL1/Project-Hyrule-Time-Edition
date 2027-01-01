@@ -10,7 +10,10 @@
 // 2: sharp where it looks and sharp everywhere in turns, 10 s each, for the graphics chip's times. HOS_HEADSET_SHOTS=<folder>: some of the
 // pictures as eyes_<n>.ppm. HOS_HEADSET_FOVEA=<degrees>: how far round the gaze the world is sharp (10); 0: everywhere.
 #ifdef HYRULE_HEADSET
+#include "arms.h"
+#include "hands.h"
 #include "world.h"
+#include "../../host/headset_hands.h"
 
 #include <atomic>
 #include <chrono>
@@ -88,6 +91,19 @@ struct State {
     std::atomic<float> stick{0};         // (the right one, to the right is more)
     std::atomic<bool> held{false};       // (ZL)
     gaze_state gaze{};                   // (the headset's thread)
+    Hands hands;                         // (that thread's too)
+    Pose hands_head{{0, 0, 0}, {0, 0, 0, 1}};
+    headset_hands pad{};                 // (what they came to last, and when; 0: none is switched on)
+    std::atomic<uint64_t> pad_us{0};
+    std::atomic<bool> gestures{true}, menu{false}, put_away{false};
+    std::atomic<uint64_t> doing{0}, doing_us{0};   // (Link's state, and above it what he has drawn: one value, so both are of one moment)
+    std::atomic<float> rumble{0};
+    float felt[2]{};
+    uint64_t felt_us[2]{};
+    Reach reach[2];                      // (that thread's: the hands as they are drawn, arms.h)
+    Stance::Hand drawn_hands[2];         // (the same for the game's thread, and the hand the sword is in)
+    int sword = 1;
+    std::atomic<uint64_t> arms_us{0};    // (when the world was drawn with them last)
 };
 uint64_t now_us() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 State& state() {
@@ -96,6 +112,11 @@ State& state() {
 }
 bool world_wanted() {
     static const bool on = [] { const char* e = getenv("HOS_HEADSET_WORLD"); return !e || !*e || atoi(e) != 0; }();
+    return on;
+}
+/// HOS_HEADSET_ARMS=0: the player's hands are not seen, and Link's body is
+bool arms_wanted() {
+    static const bool on = [] { const char* e = getenv("HOS_HEADSET_ARMS"); return !e || !*e || atoi(e) != 0; }();
     return on;
 }
 /// VR needs the model's native upscaler: QSSR on Base/Slim, system PSSR on PS5 Pro. Without it VR stays off and the TV
@@ -206,6 +227,79 @@ void paint_next(State& s, const Tracking& t, const Pose& head, uint64_t now, con
     s.longest = std::max(s.longest, now_us() - from);
 }
 
+/// What the hands did, for the log of a play test: where each was as its button closed and what came of it, how fast a strike was, and how long the cameras did not see one
+struct Diary {
+    bool grip = false, lost = false;
+    unsigned strikes = 0;
+    uint64_t lost_at = 0;
+    void tell(const char* name, const Hand& h, int sight, const Hands::Seen& seen, const Doing& d, const HandsPad& p, bool right, uint64_t now) {
+        static int lines = 0;
+        const bool closed = h.there && (h.buttons & kGrip), gone = h.there && !(h.tracked && h.seen);
+        if (lines < 400 && d.playing && closed && !grip)
+            lines++, ps5xr_log("%s hand closed %.2f beside, %.2f up, %.2f behind the eyes (sight %d, Link %#x, drawn %#x): %s", name, right ? seen.place[0] : -seen.place[0], seen.place[1], seen.place[2], sight, d.state, d.drawn,
+                               p.put_away ? "all put away" : p.buttons & kPadSquare ? "the sword" : p.buttons & kPadL2 ? "the shield" : p.buttons & kPadCross ? "takes hold" : "nothing");
+        if (lines < 400 && seen.strikes > strikes) lines++, ps5xr_log("%s hand strikes, the blade at %.1f metres a second", name, seen.fast);
+        if (gone && !lost) lost_at = now;
+        if (lines < 400 && !gone && lost && h.there && now - lost_at > 200000)
+            lines++, ps5xr_log("%s hand out of sight for %.1f s from %.2f beside, %.2f up, %.2f behind the eyes", name, (now - lost_at) * 1e-6, right ? was[0] : -was[0], was[1], was[2]);
+        if (!gone) std::copy(seen.place, seen.place + 3, was);
+        grip = closed, lost = gone, strikes = seen.strikes;
+    }
+private:
+    float was[3]{};
+};
+/// The Sense controllers, once for each of the headset's frames: where they are from where the player looked ahead, and what that is to the game
+void read_hands(State& s, const Centre& centre, bool good, const Tracking& t, uint64_t at, uint64_t now) {
+    psvr2_poll();
+    if (psvr2_take_recenter()) s.recentre = true;   // (Options or Create, held for a second)
+    Hand h[2];
+    int sight[2]{-1, -1};
+    for (int i = 0; i < 2; i++) {
+        psvr2_controller c;
+        psvr2_get_controller(i, at, &c);
+        if (!c.connected) continue;
+        sight[i] = c.sight;
+        h[i].there = true, h[i].buttons = c.buttons, h[i].trigger = c.trigger, h[i].stick[0] = c.stick[0], h[i].stick[1] = c.stick[1];
+        Pose room;
+        std::memcpy(&room, &c.pose, sizeof room);
+        if (!good || !c.tracked || !valid(room)) continue;
+        float d[3];
+        for (int k = 0; k < 3; k++) d[k] = room.pos[k] - centre.origin.pos[k];
+        unrotate(centre.origin.quat, d, h[i].at.pos), relative_rotation(centre.origin.quat, room.quat, h[i].at.quat);
+        h[i].tracked = true, h[i].seen = c.sight < 0 || c.sight >= 6;   // (6: its own sensors follow it, for a third of a second)
+    }
+    for (int i = 0; i < 2; i++)
+        s.reach[i].update(h[i].there, h[i].tracked && h[i].seen, grip_of(h[i].at), h[i].trigger, h[i].buttons & kGrip, h[i].buttons || h[i].trigger > .1f || std::fabs(h[i].stick[0]) + std::fabs(h[i].stick[1]) > .2f, now);
+    if (good) {
+        for (int k = 0; k < 3; k++) s.hands_head.pos[k] = .5f * (t.eye[0][k] + t.eye[1][k]);
+        std::copy(t.q[0], t.q[0] + 4, s.hands_head.quat);
+    }
+    const uint64_t doing = s.doing, said = s.doing_us, drawn = s.world_us;
+    Doing d = doing_of(uint32_t(doing), uint32_t(doing >> 32));
+    d.menu = s.menu, d.gestures = s.gestures;
+    d.playing = !d.menu && said && drawn && now - std::min(now, said) < 300000 && now - std::min(now, drawn) < 300000;   // (not in the game's menus, texts on the large screen and cutscenes)
+    const HandsPad p = s.hands.update(h, s.hands_head, d, now);
+    static Diary diary[2];
+    for (int i = 0; i < 2; i++) diary[i].tell(i ? "right" : "left", h[i], sight[i], s.hands.seen(i), d, p, i == 1, now);
+    if (p.put_away) s.put_away = true;
+    {
+        std::lock_guard g(s.lock);
+        for (int i = 0; i < 2; i++) s.drawn_hands[i] = s.reach[i].hand;
+        s.sword = s.hands.sword();
+        headset_hands& o = s.pad;
+        o.buttons = p.buttons, o.l2 = p.l2, o.r2 = p.r2, o.motion = p.motion;
+        std::copy(p.left, p.left + 2, o.left), std::copy(p.right, p.right + 2, o.right), std::copy(p.accel, p.accel + 3, o.accel), std::copy(p.gyro, p.gyro + 3, o.gyro);
+    }
+    if (p.present != (s.pad_us != 0)) ps5xr_log("%s", p.present ? "a Sense controller is switched on: it plays too" : "no Sense controller is switched on any more");
+    s.pad_us = p.present ? now : 0;
+    for (int i = 0; i < 2; i++) {   // (told again in time: the library ends each by itself)
+        const float how = h[i].there ? std::max(p.feel[i], float(s.rumble)) : 0;
+        if (how == s.felt[i] && (!(how > 0) || now - s.felt_us[i] < 60000)) continue;
+        s.felt[i] = how, s.felt_us[i] = now;
+        psvr2_haptic(i, how, .12f);
+    }
+}
+
 bool buffers_ready(State& s) {
     s.wanted = true;
     for (int i = 0; i < 100 && !s.given && !s.refused && !s.stop; i++) rest(50);
@@ -254,6 +348,7 @@ void show(State& s, uint64_t& serial) {
         std::copy(info.fov, info.fov + 4, t.tangents);
         if (s.recentre.exchange(false)) centre.reset();
         const bool good = located && centre.update(head, eyes, t);
+        read_hands(s, centre, good, t, std::min(display + 16667, now + 40000), now_us());
         Pose drawn{{0, 0, 0}, {0, 0, 0, 1}};
         if (located && valid(head)) drawn = head;
         int next = choose(s, good, t, head, frame, last_new, lost, drawn);
@@ -275,14 +370,17 @@ void show(State& s, uint64_t& serial) {
             const float apart = 1.f - std::fabs(dot(t.q[0], t.q[1]) + t.q[0][3] * t.q[1][3]);   // (the eyes look the same way: world.comp counts on it)
             ps5xr_log("600 of its frames: %u new pictures, %u black%s; head at %.2f %.2f %.2f%s", fresh, black, age(s), t.eye[0][0], t.eye[0][1], t.eye[0][2],
                       apart > 1e-6f ? "; its eyes do NOT look the same way" : "");
+            arms_report();
             fresh = black = 0;
         }
     }
 }
 
 void let_go(State& s, uint64_t serial) {
+    s.pad_us = 0, s.hands = Hands{}, s.felt[0] = s.felt[1] = 0;
     {
         std::lock_guard g(s.lock);
+        for (int i = 0; i < 2; i++) s.reach[i] = {}, s.drawn_hands[i] = {};
         set_active(s, false);
         s.queue.shown(0, serial);
     }
@@ -502,11 +600,16 @@ int acquire(Tracking* t) {
 uint64_t next_number() { return ++state().number; }
 void first_person(bool on) { state().first = on; }
 void turning(float smooth) { state().smooth = smooth; }
+void hands(bool gestures, bool menu) { state().gestures = gestures, state().menu = menu; }
 bool view_asked() { return state().other_view.exchange(false); }
 bool own_eyes() {
     const State& s = state();
     const uint64_t at = s.first_us.load(std::memory_order_relaxed);
     return at && s.first && now_us() - at < 300000;
+}
+bool first_arms() {
+    const uint64_t at = state().arms_us.load(std::memory_order_relaxed);
+    return at && now_us() - std::min(now_us(), at) < 300000;
 }
 bool is_link(const float place[3]) {
     State& s = state();
@@ -555,6 +658,11 @@ extern "C" int hos_headset_world(const float eye[3], const float at[3], float vi
     }
     if (!world_view(eye, at, x.t, x.view)) return 0;
     s.first_us = first ? x.at_us : 0;
+    x.arms = first && arms_wanted() && (s.drawn_hands[0].there || s.drawn_hands[1].there);
+    if (x.arms) {
+        x.stance = stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), x.sword = s.sword, x.drawn = uint32_t(s.doing >> 32);
+        std::copy(s.link.place, s.link.place + 3, x.feet), s.arms_us = x.at_us;
+    }
     std::copy(x.view, x.view + 12, view);
     s.samples[++s.written % 16] = x;
     s.world_us = x.at_us;
@@ -582,7 +690,23 @@ extern "C" void hos_headset_stick(float* x, float* y, int) {
     s.game_stick[0] = *x, s.game_stick[1] = *y;
 }
 /// Whether Link's place is wanted (hos_headset_link), and the player's: his feet, a child or not, whether he aims
-extern "C" int hos_headset_first(void) { return (headset::state().first || headset::testing()) && headset::world_wanted() && headset::active(); }
+extern "C" int hos_headset_first(void) { return (headset::state().first || headset::state().pad_us || headset::testing()) && headset::world_wanted() && headset::active(); }
+/// What he does, for the player's hands (host/headset_hooks.h); whether they put away what he has drawn: once; and the pad that they are (host/headset_hands.h)
+extern "C" void hos_headset_doing(uint32_t state, uint32_t drawn) {
+    headset::State& s = headset::state();
+    s.doing = uint64_t(drawn) << 32 | state, s.doing_us = headset::now_us();
+}
+extern "C" int hos_headset_put_away(void) { return headset::state().put_away.exchange(false); }
+extern "C" int hos_headset_hands(headset_hands* h) {
+    using namespace headset;
+    State& s = state();
+    const uint64_t at = s.pad_us;
+    if (!at || now_us() - std::min(now_us(), at) > 200000) return 0;
+    std::lock_guard g(s.lock);
+    *h = s.pad;
+    return 1;
+}
+extern "C" void hos_headset_rumble(float how) { headset::state().rumble = how > 0 ? std::min(how, 1.f) : 0.f; }
 extern "C" void hos_headset_link(const float place[3], int child, int aims) {
     using namespace headset;
     State& s = state();

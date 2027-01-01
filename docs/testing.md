@@ -53,6 +53,8 @@ Run individual scripts directly when changing one area. See each script for comp
 | PS5 Pro PSSR policy, bridge, packet stream and VR gate | `python3 -I -B tests/test_ps5_pssr.py` |
 | DualSense sample ABI and lifecycle | `python3 -I -B tests/test_ps5_motion.py` |
 | DualSense and sound features | `python3 -I -B tests/test_ps5_surround.py`, and the same with `test_ps5_haptics.py`, `test_ps5_pad_feel.py`, `test_ps5_pad_speaker.py` and `test_ps5_microphone.py` |
+| PS VR2 Sense controllers | `python3 -I -B tests/test_headset_hands.py` |
+| Link's arms at the player's hands | `python3 -I -B tests/test_headset_arms.py`, `tests/test_link_arms.py`. `HYRULE_ARMS_FILE=<hyrule_arms.bin>` adds the real game's |
 | Motion filter and frozen-sensor rearm | `python3 -I -B tests/test_motion.py` and `python3 -I -B tests/test_gyro_rearm.py` |
 | Texture preloading and persistence | `python3 -I -B tests/test_texture_ahead.py` |
 | Sync table churn and liveness | `python3 -I -B tests/test_obj_table_bounded.py --cc clang` |

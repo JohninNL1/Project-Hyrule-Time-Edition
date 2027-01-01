@@ -82,6 +82,7 @@ typedef struct {
     float stick[2];        /* -1..1, y up */
     int source;            /* 0 none, 1 Sense, 2 DualSense, 3 injected, 4 remote headset's (pose = grip) */
     psvr2_pose aim;        /* source 4: the aim pose, as the headset reports it */
+    int sight;             /* (hyrule) what the tracker says of the place (sense_seen.h SENSE_Q_*); -1: nothing */
 } psvr2_controller;
 
 /* Loads Hmd2 and VrTracker2, opens the headset, starts tracking and the

@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "Project Hyrule: Time Edition"
 # (made from a game file or by a console's owner, or a console's own module)
 NEVER = re.compile(r"\.(nup|nsp|nsz|xci|nca|nro|nso|keys|tik|cert|prx|sprx|self|sfo|pkg|ffpkg|ffpfsc?|elf|at9|bntx|bfres|bgyml|blarc|bfotf|bfwav|bfstm|bwav|sarc|szs|zs|"
-                   r"spvpack|fgw|profraw|dll|exe|so|dylib|o|pyc|flac|mp3|wav|mp4)$|(^|/)(\.DS_Store|__pycache__|settings\.local\.json|\.env)($|/)", re.I)
+                   r"spvpack|fgw|profraw|dll|exe|so|dylib|o|pyc|flac|mp3|wav|mp4)$|(^|/)(hyrule_arms\.bin|\.DS_Store|__pycache__|settings\.local\.json|\.env)($|/)", re.I)
 PRIVATE = re.compile(rb"/home/(?!user\b|runner\b|you\b)[a-z][\w.-]+/|/Users/(?!you\b|name\b|runner\b)[A-Za-z][\w.-]+/|[A-Z]:\\+Users\\+(?!you\b|name\b)[A-Za-z][\w.-]+|"
                      rb"\b192\.168\.\d+\.\d+\b|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_[A-Za-z0-9]{30,}|\bglpat-[\w-]{20,}")
 BUILD_FOLDERS = {".git", "work", "dist", "deps", ".local", "output", "toolchains", "PS5 title"}
@@ -37,7 +37,7 @@ def dds_size(path):
 
 
 def main():
-    for bad in ("a/oot.nup", "x/libScePsmlMfsr2b.prx", "ps5/sce_sys/snd0.at9", "a/.DS_Store", "title/mods/Common.bntx", "prod.keys"):
+    for bad in ("a/oot.nup", "x/libScePsmlMfsr2b.prx", "ps5/sce_sys/snd0.at9", "a/.DS_Store", "title/mods/Common.bntx", "prod.keys", "title/hyrule_arms.bin"):
         assert NEVER.search(bad), bad
     for bad in (b"see /home/someone/work", b"/Users/someone/Downloads/a", b"C:\\Users\\Someone\\a", b"at 192.168.1.20 now"):
         assert PRIVATE.search(bad), bad

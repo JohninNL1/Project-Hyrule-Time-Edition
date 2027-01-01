@@ -28,7 +28,7 @@ def main():
     bridge = (ROOT / 'host/ps5/hos_sdl_ps5.c').read_text()
     declarations = platform[platform.index('struct pad_sample {'):platform.index("/* A player's state while")]
     functions = ''.join(function(platform, name) for name in
-                        ['pad_state', 'pad_rest', 'stick', 'pad_fill', 'pad_turned', 'pad_turn_sticks', 'pad_poll', 'pad_players', 'pad_player'])
+                        ['pad_state', 'pad_rest', 'stick', 'pad_fill', 'pad_turned', 'pad_turn_sticks', 'pad_add_hands', 'pad_touched', 'pad_poll', 'pad_players', 'pad_playing', 'pad_player'])
     if '\npad_motion(' in platform:
         functions += function(platform, 'pad_motion')
     sensors = bridge[bridge.index('static struct pad pad_now;'):bridge.index("/* (Project Hyrule's additions")]
@@ -41,6 +41,7 @@ def main():
 #include "ps5/platform.h"
 #include "hos_sdl.h"
 #include "hos_motion.h"
+#include "headset_hands.h"
 static double clock_now = 10;
 double now_seconds(void) { return clock_now; }
 void say(const char *fmt, ...) { (void)fmt; }
@@ -70,6 +71,9 @@ int scePadRead(int h, struct pad_sample *out, int max) {
 /* (gpu/headset) a head that looks a quarter to the left, or none */
 static int headset_turned;
 void hos_headset_sticks(int both) { (void)both; }
+/* (and the PS VR2's own controllers) */
+static struct headset_hands hands_now; static int with_hands_now;
+int hos_headset_hands(struct headset_hands *h) { *h = hands_now; return with_hands_now; }
 void hos_headset_stick(float *x, float *y, int lock) { (void)lock; if (headset_turned) { const float right = *x; *x = -*y, *y = right; } }
 /* (and in first person the right one is the headset's: the game gets none of it) */
 static float looked[2]; static int locked = -1;
@@ -167,6 +171,26 @@ int main(int argc, char **argv) {
         sample(1, 0); CHECK(pad_states[0].last.left_x == 128 && pad_states[0].last.left_y == 255);
         input.left_x = 128, input.left_y = 128; sample(1, 0); CHECK(pad_states[0].last.left_x == 128 && pad_states[0].last.left_y == 128);
         headset_turned = 0;
+    }
+    {   /* the Sense controllers are player 0's pad: beside the DualSense, alone, and no more once the headset is off */
+        struct pad now;
+        input.left_x = input.left_y = input.right_x = input.right_y = 128; memset((char *)&input + 0x28, 0, 12);
+        CHECK(hos_sdl_pad_sensor_enable(p, HOS_SDL_SENSOR_GYRO, 1)); sample(1, PAD_CROSS); CHECK(pad_now.held == PAD_CROSS && !pad_states[0].hands);
+        with_hands_now = 1, hands_now = (struct headset_hands){.buttons = PAD_SQUARE, .left = {0, 1}, .accel = {0, 1, 0}, .gyro = {0, 2, 0}, .motion = 1};
+        sample(1, PAD_CROSS); CHECK(pad_now.held == (PAD_CROSS | PAD_SQUARE) && pad_now.left_y < -.99f && pad_now.left_y > -1.02f && pad_now.motion_valid && pad_now.gyro[1] == 2);
+        CHECK(hos_sdl_pad_sensor(p, HOS_SDL_SENSOR_GYRO, g, 3) && g[1] == 2);
+        hands_now.buttons = 0, hands_now.left[1] = 0; sample(1, 0); CHECK(pad_now.held == 0 && pad_now.gyro[1] == 2);   /* (the one used last turns) */
+        sample(1, PAD_CROSS); CHECK(pad_now.held == PAD_CROSS && pad_now.gyro[1] == 0);
+        hands_now.buttons = PAD_SQUARE; hos_sdl_pads_update(); CHECK(pad_now.held == (PAD_CROSS | PAD_SQUARE)); hands_now.buttons = 0; hos_sdl_pads_update(); CHECK(pad_now.held == PAD_CROSS);   /* (between two readings of the DualSense: nothing stays pressed) */
+        sample(0, 0); CHECK(pad_now.held == 0 && pad_playing() && !(pad_players() & 1) && hos_sdl_pad_connected(p) && hos_sdl_pad_has_sensor(p, HOS_SDL_SENSOR_GYRO));   /* (the DualSense is off: its speaker and haptics are not asked for) */
+        hands_now.buttons = PAD_SQUARE; for (int i = 0; i < 3; i++) { hos_sdl_pads_update(); CHECK(pad_now.held == PAD_SQUARE && pad_player(0, &now) && now.held == PAD_SQUARE && hos_sdl_pad_sensor(p, HOS_SDL_SENSOR_GYRO, g, 3)); }
+        hands_now.buttons = 0, hos_sdl_pads_update(); CHECK(pad_now.held == 0 && pad_now.gyro[1] == 2);   /* (alone it is always theirs) */
+        hands_now.buttons = PAD_SQUARE, hos_sdl_pads_update(); with_hands_now = 0; hos_sdl_pads_update(); CHECK(pad_now.held == 0 && !pad_playing() && !pad_players() && !hos_sdl_pad_connected(p));
+        sample(1, PAD_CROSS); sample(1, PAD_CROSS); CHECK(pad_now.held == PAD_CROSS && pad_playing() && pad_players() == 1);
+        with_hands_now = 1, hands_now.buttons = PAD_SQUARE; sample(1, PAD_CROSS); with_hands_now = 0; hos_sdl_pads_update(); CHECK(pad_now.held == PAD_CROSS && pad_players() == 1);
+        headset_turned = 1, with_hands_now = 1, hands_now = (struct headset_hands){.left = {0, 1}, .right = {1, 0}}; sample(1, 0); CHECK(pad_states[0].last.left_x == 0 && pad_states[0].last.left_y == 128 && pad_now.right_x == 0 && looked[0] == 1);
+        headset_turned = 0; sample(0, 0); fail_enable = 1; CHECK(hos_sdl_pad_sensor_enable(p, HOS_SDL_SENSOR_ACCEL, 1)); fail_enable = 0;   /* (the DualSense is off and refuses: theirs are there) */
+        with_hands_now = 0, hos_sdl_pads_update(); CHECK(hos_sdl_pad_sensor_enable(p, HOS_SDL_SENSOR_ACCEL, 0));
     }
     puts("PS5 native six-axis bridge: lifecycle, units, failures, interception, freshness and reconnect passed");
     return 0;

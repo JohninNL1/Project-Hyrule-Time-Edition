@@ -13,6 +13,8 @@
 #include <thread>
 
 #include "../vk/vk_internal.h"
+#include "../vk/vk_menu.h"
+#include "../vk/vk_paths.h"
 #include "present.h"
 #include "world.h"
 #include "screen_comp_spv.h"
@@ -240,13 +242,14 @@ void headset_presented(uint32_t index, bool shown) {
 void headset_record(VkCommandBuffer cmd, VkImage shown, uint32_t w, uint32_t h, uint32_t index) {
     headset::start();
     menu_vr_tick();
-    if (headset::wants_buffers() && !o.tried) make_buffers();
+    if (headset::wants_buffers() && !o.tried) make_buffers(), headset::arms_load((game_folder_path() + "hyrule_arms.bin").c_str());
     headset_presented(index, false);   // (one drawn for this image and never shown)
     if (!o.ok || index >= kImages || !shown || !w || !h) return;
     if (!headset::active()) return headset_world_show(kHeadsetFlat, true);
     if (headset::view_asked()) menu_vr_view_next();
     headset::first_person(menu_vr_view() != 0);
     headset::turning(float(menu_vr_turning()));
+    headset::hands(menu_vr_gestures(), menu_is_open());
     const int set = headset_world_record(cmd);
     if (set == kHeadsetKeep) return;
     if (set >= 0) return void(o.waiting[index].set = set + 1);   // (its eyes: paint, below)

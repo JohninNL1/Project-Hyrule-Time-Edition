@@ -198,7 +198,7 @@ func publish(made, out string) (kept string, err error) {
 			return "", err
 		}
 	}
-	known := map[string]bool{"prompts": true, "psml": true, "mods": true, "profiles": true, ".DS_Store": true, "Thumbs.db": true}
+	known := map[string]bool{"prompts": true, "hyrule_arms.bin": true, "psml": true, "mods": true, "profiles": true, ".DS_Store": true, "Thumbs.db": true}
 	for _, folder := range []string{made} {
 		entries, err := os.ReadDir(folder)
 		if err != nil {

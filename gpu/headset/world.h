@@ -4,6 +4,7 @@
 // everything of it that a PC can test (tests/test_headset.py). What the head does to the camera is after LongshotVR's view_host.c
 // (GPL-3.0), changed: the horizon stays level.
 #pragma once
+#include "arms.h"
 #include "headset.h"
 
 namespace headset {
@@ -120,8 +121,23 @@ struct Heading {
     }
 };
 
-/// A head position the game's camera was written with
-struct Sample { uint64_t id = 0, at_us = 0; Tracking t{}; Pose device{}; float view[12]{}; };
+/// A head position the game's camera was written with. arms: from Link's eyes, with the player's hands in the world then (arms.h): the hand the sword is in, what Link
+/// has drawn (hands.h's bits), his feet
+struct Sample { uint64_t id = 0, at_us = 0; Tracking t{}; Pose device{}; float view[12]{}; bool arms = false; int sword = 1; uint32_t drawn = 0; float feet[3]{}; Stance stance{}; };
+/// The player in the world, for first_person's eye and yaw
+inline Stance stance_of(const float eye[3], float yaw, const Tracking& t, const Stance::Hand (&hands)[2], bool child) {
+    const float half[4] = {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)};
+    const auto world = [&](const float* pos, const float* q, Pose& o) {
+        rotate(half, pos, o.pos);
+        for (int i = 0; i < 3; i++) o.pos[i] += eye[i];
+        o.quat[0] = half[3] * q[0] + half[1] * q[2], o.quat[1] = half[3] * q[1] + half[1] * q[3], o.quat[2] = half[3] * q[2] - half[1] * q[0], o.quat[3] = half[3] * q[3] - half[1] * q[1];
+    };
+    Stance s;
+    float mid[3];
+    s.age = child ? 0 : 1, middle(t, mid), world(mid, t.q[0], s.head);
+    for (int i = 0; i < 2; i++) s.hand[i] = hands[i], world(hands[i].at.pos, hands[i].at.quat, s.hand[i].at);
+    return s;
+}
 constexpr float kSame = .006f;
 /// How far a picture's matrices (row major, clip = m * place) are from that view; more than kSame: drawn with another one
 inline float drawn_with(const float projection[16], const float view_projection[16], const float view[12]) {

@@ -72,6 +72,9 @@ bool pad_motion(bool on);
 /* The players whose controller reported itself connected, a bit each (bit 0 is
  * player 0), as of the last pad_poll. */
 uint32_t pad_players(void);
+/* (gpu/headset) Whether player 0 has something to play with: that controller, or
+ * the PS VR2's own two. pad_players is for what only a DualSense has. */
+bool pad_playing(void);
 /* A player's pad as the last pad_poll read it, `pressed` against the held
  * buttons *pad had; false, and a pad at rest, when that player has none. */
 bool pad_player(int player, struct pad *pad);

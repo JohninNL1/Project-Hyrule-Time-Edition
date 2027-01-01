@@ -1,0 +1,268 @@
+"""The PS VR2's Sense controllers: what the player's hands and their buttons are to the game (gpu/headset/hands.h), with hands of the
+test's own, and that the numbers of the buttons are the console's."""
+from pathlib import Path
+import re, shutil, subprocess, sys, tempfile
+ROOT = Path(__file__).resolve().parents[1]
+CODE = r'''
+#include "gpu/headset/hands.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <map>
+using namespace headset;
+constexpr int L = 0, R = 1;
+struct Sim {
+    Hands hands; Hand h[2]; Pose head{{0, 0, 0}, {0, 0, 0, 1}}; Doing d; uint64_t t = 5000000; HandsPad out; std::map<uint32_t, int> rises; int away = 0; uint32_t was = 0;
+    Sim() { for (int i = 0; i < 2; i++) h[i].there = h[i].tracked = h[i].seen = true, place(i, i ? .25f : -.25f, -.5f, -.3f); d.playing = true; step(5); forget(); }
+    void place(int side, float x, float y, float z) { h[side].at.pos[0] = x, h[side].at.pos[1] = y, h[side].at.pos[2] = z; }
+    void forget() { rises.clear(), away = 0; }
+    void step(int n = 1) {
+        for (int i = 0; i < n; i++) {
+            t += 16667; out = hands.update(h, head, d, t); away += out.put_away;
+            for (uint32_t b = 1; b; b <<= 1) if (out.buttons & ~was & b) rises[b]++;
+            was = out.buttons;
+        }
+    }
+    void wait(float s) { step(int(s * 60 + .5f)); }
+    void press(int side, uint32_t b) { h[side].buttons |= b; }
+    void let_go(int side, uint32_t b) { h[side].buttons &= ~b; }
+    void tap(int side, uint32_t b, int frames = 5) { press(side, b), step(frames), let_go(side, b), step(1); }
+    void move(int side, float x, float y, float z, float seconds) {   // (begins and ends at rest, as an arm does)
+        const float from[3] = {h[side].at.pos[0], h[side].at.pos[1], h[side].at.pos[2]}, to[3] = {x, y, z}; const int n = int(seconds * 60 + .5f);
+        for (int i = 1; i <= n; i++) { const float k = .5f - .5f * std::cos(3.14159265f * i / n); for (int j = 0; j < 3; j++) h[side].at.pos[j] = from[j] + k * (to[j] - from[j]); step(); }
+    }
+    void turn(int side, float yaw, float pitch) { const float a = std::sin(yaw / 2), b = std::cos(yaw / 2), c = std::sin(pitch / 2), e = std::cos(pitch / 2); float* q = h[side].at.quat; q[0] = b * c, q[1] = a * e, q[2] = -a * c, q[3] = b * e; }
+    bool has(uint32_t b) const { return (out.buttons & b) == b; }
+    bool only(uint32_t b) const { return out.buttons == b; }
+};
+static void swing(Sim& s, int side) { s.move(side, side ? -.3f : .3f, -.35f, -.45f, .25f), s.move(side, side ? .3f : -.3f, -.1f, -.35f, .6f); }
+
+static void menus() {   // the game's menus, its texts and cutscenes: each button is the DualSense's of the same name
+    Sim s; s.d.playing = false; s.step(); assert(s.only(0) && s.out.present);
+    const struct { int side; uint32_t b, pad; } same[] = {{R, kA, kPadCross}, {R, kB, kPadCircle}, {L, kX, kPadSquare}, {L, kY, kPadTriangle}, {L, kGrip, kPadL1}, {R, kGrip, kPadR1}, {L, kStick, kPadL3}, {R, kStick, kPadR3}};
+    for (const auto& x : same) { s.press(x.side, x.b), s.step(); assert(s.only(x.pad)); s.let_go(x.side, x.b), s.step(); assert(s.only(0)); }
+    s.press(L, kTrigger), s.h[L].trigger = .8f, s.step(); assert(s.only(kPadL2) && s.out.l2 == .8f && !s.out.r2); s.let_go(L, kTrigger), s.h[L].trigger = 0;
+    s.h[L].stick[0] = .5f, s.h[L].stick[1] = -1, s.h[R].stick[1] = .25f, s.step(); assert(s.out.left[0] == .5f && s.out.left[1] == -1 && s.out.right[0] == 0 && s.out.right[1] == .25f && s.only(0));
+    // in our own settings menu, which has no stick, the left one is the arrows
+    s.d.menu = true, s.h[L].stick[0] = 0, s.step(); assert(s.only(kPadDown) && s.out.left[1] == 0); s.h[L].stick[1] = -.5f, s.step(); assert(s.only(kPadDown)); s.h[L].stick[1] = 0, s.step(); assert(s.only(0));
+    s.h[L].stick[0] = .9f, s.h[L].stick[1] = .3f, s.step(); assert(s.only(kPadRight));
+}
+static void small_buttons() {   // Options: pause; Create: the map; both: our settings menu (L1, R1 and the touchpad on a DualSense)
+    for (int playing = 0; playing < 2; playing++) {
+        Sim s; s.d.playing = playing;
+        s.tap(R, kMenu, 9), s.wait(.5f); assert(s.rises[kPadOptions] == 1 && s.rises.size() == 1 && s.only(0)); s.forget();
+        s.tap(L, kMenu, 9), s.wait(.5f); assert(s.rises[kPadTouch] == 1 && s.rises.size() == 1 && s.only(0)); s.forget();
+        s.press(L, kMenu), s.step(5), s.press(R, kMenu); bool all = false; for (int i = 0; i < 30; i++) { if (i == 4) s.let_go(L, kMenu); if (i == 9) s.let_go(R, kMenu); s.step(); all |= s.has(kPadL1 | kPadR1 | kPadTouch); assert(!s.has(kPadTouch) || s.has(kPadL1 | kPadR1)); }
+        assert(all && !s.rises.count(kPadOptions) && s.rises[kPadTouch] == 1 && s.only(0));
+    }
+}
+static void items() {   // the left stick's click: the row of items (the game's R), chosen with that stick. The right one's: the quick menu (L), with the right stick
+    Sim s;
+    s.press(L, kStick), s.wait(.2f); assert(s.only(kPadR1)); s.h[L].stick[0] = 1, s.wait(.3f); assert(s.only(kPadR1) && s.out.left[0] == 1); s.h[L].stick[0] = 0, s.let_go(L, kStick), s.step(2); assert(s.only(0));
+    assert(s.rises[kPadR1] == 1 && !s.rises.count(kPadL3)); s.forget();
+    // a short click keeps it open: until the next click, Cross or Circle (which the game does not get), or a second after the stick's last push
+    s.tap(L, kStick), s.wait(.5f); assert(s.only(kPadR1)); s.tap(L, kStick), s.wait(.1f); assert(s.only(0)); s.wait(.3f); assert(s.only(0) && s.rises[kPadR1] == 1); s.forget();
+    s.tap(L, kStick), s.wait(.2f), s.press(R, kA), s.wait(.2f); assert(s.only(0)); s.let_go(R, kA), s.wait(.1f); assert(s.rises.size() == 1); s.forget();
+    s.tap(L, kStick); for (int i = 0; i < 3; i++) s.h[L].stick[0] = 1, s.wait(.15f), s.h[L].stick[0] = 0, s.wait(.6f); assert(s.only(kPadR1) && s.rises[kPadR1] == 1); s.wait(.6f); assert(s.only(0)); s.forget();
+    s.tap(L, kStick), s.wait(5.5f); assert(s.only(0)); s.forget();   // (and not for ever)
+    s.press(R, kStick), s.h[R].stick[1] = 1, s.wait(.3f); assert(s.only(kPadL1) && s.out.right[1] == 1); s.h[R].stick[1] = 0, s.let_go(R, kStick), s.step(2); assert(s.only(0)); s.forget();
+    // the game stands still while it is open: that is no end of it
+    s.press(L, kStick), s.wait(.2f), s.d.playing = false, s.wait(.3f); assert(s.only(kPadR1)); s.let_go(L, kStick), s.step(2); assert(s.only(0)); s.d.playing = true, s.wait(.2f); s.forget();
+    // both clicks: the screen in front again and the other view, as on a DualSense, and neither menu
+    s.press(L, kStick), s.step(2), s.press(R, kStick), s.wait(.4f); assert(s.only(kPadL3 | kPadR3)); s.let_go(L, kStick), s.step(), s.let_go(R, kStick), s.wait(.3f); assert(s.only(0) && !s.rises.count(kPadR1) && !s.rises.count(kPadL1)); s.forget();
+    // with the left one held, the right stick up is the mask or the Lens of Truth, down the boots: the two arrows that the game uses
+    s.press(L, kStick), s.wait(.2f), s.h[R].stick[1] = 1, s.wait(.4f); assert(s.only(0) && s.rises[kPadUp] == 1 && s.out.right[1] == 0); s.h[R].stick[1] = 0, s.wait(.1f), s.h[R].stick[1] = -1, s.wait(.4f); assert(s.rises[kPadDown] == 1 && s.rises[kPadR1] == 1);
+    s.h[R].stick[1] = 0, s.let_go(L, kStick), s.wait(.3f); assert(s.only(0));
+}
+static void back() {   // over the shoulder: the grip (L1, R1) takes the sword and puts it away again
+    for (int side = 0; side < 2; side++) for (int hidden = 0; hidden < 2; hidden++) {
+        Sim s; const float x = side ? .2f : -.2f;
+        s.move(side, x, -.08f, hidden ? -.12f : .12f, .5f); if (hidden) s.h[side].seen = false, s.wait(.5f);   // (the cameras lose it beside the head)
+        assert(s.only(0)); s.press(side, kGrip), s.step(); assert(s.only(kPadSquare) && s.out.feel[side] > 0 && !s.out.feel[!side]); s.wait(.5f); assert(s.only(0) && s.rises[kPadSquare] == 1 && s.rises.size() == 1);
+        s.d.drawn = kSword | kShield, s.h[side].seen = true, s.move(side, x, -.3f, -.4f, .5f), s.let_go(side, kGrip), s.step(3); assert(s.rises[kPadSquare] == 1 && !s.away); s.forget();
+        // it is in that hand: that one strikes, and the other one has the shield
+        assert(s.hands.sword() == side);
+        swing(s, side); assert(s.rises[kPadSquare] == 1); s.wait(.4f); s.forget(); swing(s, !side); assert(!s.rises[kPadSquare]); s.wait(.3f); s.forget();
+        s.press(!side, kGrip), s.step(2); assert(s.only(kPadL2) && s.out.l2 == 1); s.let_go(!side, kGrip), s.step(2); assert(s.only(0) && s.out.l2 == 0); s.forget();
+        s.move(!side, -x, -.08f, .12f, .5f), s.press(!side, kGrip), s.wait(.2f); assert(s.only(kPadL2) && !s.away); s.let_go(!side, kGrip), s.step(), s.move(!side, -x, -.5f, -.3f, .5f); assert(!s.rises[kPadSquare]); s.forget();
+        s.move(side, x, -.08f, .12f, .5f), s.press(side, kGrip), s.wait(.5f); assert(s.away == 1 && s.rises.empty()); s.let_go(side, kGrip), s.step();
+    }
+    // not there: at the hip, in front of the chest, far out to the side; seen or not
+    const float places[4][3] = {{.25f, -.7f, .1f}, {.1f, -.2f, -.45f}, {.8f, -.1f, .1f}, {.2f, .6f, .1f}};
+    for (const auto& p : places) for (int hidden = 0; hidden < 2; hidden++) { Sim s; s.move(R, p[0], p[1], p[2], .6f); s.h[R].seen = !hidden, s.wait(.3f), s.press(R, kGrip), s.wait(.3f); assert(!s.rises[kPadSquare] && !s.away); }
+    {   // it went out of sight there, and the head turns then: it is where it went
+        Sim s; s.move(R, .2f, -.08f, .05f, .5f); s.h[R].seen = false, s.step(5); s.head.quat[1] = std::sin(.6f), s.head.quat[3] = std::cos(.6f), s.step(5), s.press(R, kGrip), s.step(); assert(s.has(kPadSquare));
+    }
+    {   // the player stands turned round, and elsewhere: the shoulder goes with them
+        Sim s; s.head.quat[1] = 1, s.head.quat[3] = 0, s.head.pos[0] = 1; s.place(R, .8f, -.08f, -.12f), s.step(20), s.press(R, kGrip), s.step(); assert(s.has(kPadSquare));
+        Sim b; b.head.quat[1] = 1, b.head.quat[3] = 0, b.head.pos[0] = 1; b.place(R, .8f, -.08f, .12f), b.step(20), b.press(R, kGrip), b.step(); assert(!b.has(kPadSquare));
+        Sim c; c.head.quat[1] = c.head.quat[3] = std::sqrt(.5f); c.place(R, .12f, -.08f, -.8f), c.step(20), c.press(R, kGrip), c.step(); assert(!c.has(kPadSquare));   // (looking to the left: far out at the right)
+        Sim e; e.head = c.head; e.place(R, .12f, -.08f, -.2f), e.step(20), e.press(R, kGrip), e.step(); assert(e.has(kPadSquare));
+    }
+}
+static void strikes() {
+    Sim s; swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (nothing in the hand)
+    s.d.drawn = kSword; s.step(); swing(s, R); assert(s.rises[kPadSquare] == 1 && s.out.feel[L] == 0); { const Hands::Seen a = s.hands.seen(R), b = s.hands.seen(L); assert(a.strikes == 1 && !b.strikes && a.fast > 2 && a.fast < 9 && std::fabs(b.place[0] + .25f) < .01f && std::fabs(b.place[2] + .3f) < .01f && !b.fast); } s.wait(.3f); s.forget();
+    s.move(R, -.3f, -.35f, -.45f, .9f), s.move(R, .3f, -.1f, -.35f, .9f); assert(!s.rises[kPadSquare]);   // (an arm that is only moved)
+    s.move(R, -.3f, -.35f, -.45f, .25f), s.move(R, .3f, -.1f, -.35f, .25f), s.move(R, -.3f, -.35f, -.45f, .25f); assert(s.rises[kPadSquare] == 3); s.wait(.4f); s.forget();   // (to and fro)
+    for (int i = 1; i <= 12; i++) s.turn(R, 2.2f * (.5f - .5f * std::cos(3.14159265f * i / 12)), 0), s.step(); assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();   // (from the wrist)
+    // one strike for as long as the hand stays fast, and two never closer than a fifth of a second
+    for (int i = 0; i <= 90; i++) { const float a = .1f * std::min(float(i), 90.f - i) ; s.place(R, .5f * std::cos(a), -.3f, -.8f + .5f * std::sin(a)), s.step(); } assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();
+    s.move(R, 0, -.3f, -.4f, .5f); { int last = -100, n = 0; for (int i = 0; i < 60; i++) { const bool was = s.has(kPadSquare); s.place(R, .17f * std::sin(6.2831853f * i / 14), -.3f, -.4f), s.step(); if (s.has(kPadSquare) && !was) assert(i - last >= 13), last = i, n++; } assert(n >= 2); } s.wait(.5f); s.forget();
+    s.place(R, .6f, -.3f, -.4f), s.wait(.3f), s.place(R, .1f, -.3f, -.8f), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (the tracking jumped while it was in sight)
+    // no strike: while he aims or carries something, out of the cameras' sight, by a jump of the tracking, and with a bow in the hands
+    s.d.aims = true, swing(s, R), s.d.aims = false, s.wait(.3f), s.d.carries = true, swing(s, R), s.d.carries = false, s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.h[R].seen = false, swing(s, R), s.h[R].seen = true, s.place(R, -.4f, -.2f, -.5f), s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.h[R].tracked = false, s.step(3), s.h[R].tracked = true, s.place(R, .4f, .1f, -.3f), s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.d.drawn = kHeld, s.d.state = 0x441, swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]); s.d.state = 0x410, swing(s, R); assert(s.rises[kPadSquare] == 1);   // (a Deku Stick, the hammer)
+    s.wait(.3f), s.forget(), s.d.drawn = kSword, s.d.playing = false, swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]);
+}
+static void things() {   // the grip closes low or in front: taken; let go: put down, or thrown the way the hand goes
+    Sim s; s.move(R, .1f, -.5f, -.45f, .5f), s.press(R, kGrip), s.step(); assert(s.only(kPadCross)); s.wait(.3f); assert(s.only(0) && s.rises[kPadCross] == 1); s.forget();
+    s.d.carries = true, s.wait(1), s.let_go(R, kGrip), s.step(); assert(s.only(kPadCross) && s.out.left[1] == 0 && s.out.left[0] == 0); s.wait(.5f); assert(s.rises[kPadCross] == 1 && s.out.left[0] == 0 && s.out.left[1] == 0); s.d.carries = false, s.wait(.2f); s.forget();
+    s.press(R, kGrip), s.wait(.2f), s.d.carries = true, s.wait(.5f); s.forget();
+    { Sim& k = s; k.move(R, .1f, -.1f, -.05f, .5f); const float from = -.05f; bool pushed = false; for (int i = 1; i <= 40; i++) { const float z = from - .6f * std::min(1.f, i / 12.f); k.place(R, .1f, -.1f, z); if (i == 10) k.let_go(R, kGrip); k.step(); if (k.out.left[1] > .95f && std::fabs(k.out.left[0]) < .2f) pushed = true; if (k.has(kPadCross)) { assert(k.out.left[1] > .95f); k.d.carries = false; } } assert(pushed && k.rises[kPadCross] == 1 && k.out.left[1] == 0); }
+    s.forget(), s.wait(.5f);
+    // a bomb taken out with its button is thrown from the hand that closes then
+    s.d.carries = true, s.press(L, kGrip), s.wait(.3f); assert(s.rises.empty()); s.let_go(L, kGrip), s.wait(.3f); assert(s.rises[kPadCross] == 1); s.d.carries = false; s.forget();
+    s.move(L, -.25f, -.5f, -.1f, .5f), s.press(L, kGrip), s.wait(.2f), s.let_go(L, kGrip), s.wait(.2f); assert(s.rises[kPadCross] == 1); s.forget();   // (low beside the player)
+    // held high and near, or moved fast past something, or with the sword out: nothing is taken
+    s.move(R, .1f, -.1f, -.15f, .5f), s.press(R, kGrip), s.wait(.3f), s.let_go(R, kGrip), s.wait(.1f); assert(s.rises.empty());
+    s.place(R, -.4f, -.5f, -.45f), s.step(5); for (int i = 0; i < 20; i++) { s.place(R, -.4f + .04f * i, -.5f, -.45f); if (i == 10) s.press(R, kGrip); s.step(); } s.let_go(R, kGrip), s.wait(.3f); assert(s.rises.empty());
+    s.d.drawn = kSword, s.move(R, .1f, -.5f, -.45f, .8f), s.press(R, kGrip), s.wait(.3f), s.let_go(R, kGrip), s.wait(.1f); assert(s.rises.empty());
+}
+static void aiming() {   // while he aims, the right hand's turning is a controller's with a gyroscope (the axes are a pad's: right, up, to the player)
+    Sim s; const auto near = [](float a, float b) { return std::fabs(a - b) < .05f; };
+    s.turn(R, .5f, 0), s.step(), s.turn(R, .7f, 0), s.step(); assert(s.out.gyro[0] == 0 && s.out.gyro[1] == 0 && s.out.gyro[2] == 0 && near(s.out.accel[1], 1));
+    s.d.aims = true, s.step(30); assert(s.out.motion && near(s.out.gyro[1], 0));
+    for (int i = 0; i < 30; i++) s.turn(R, .7f + .02f * (i + 1), 0), s.step(); assert(near(s.out.gyro[1], 1.2f) && near(s.out.gyro[0], 0) && near(s.out.accel[1], 1)); s.step(60);
+    for (int i = 0; i < 30; i++) s.turn(R, 1.3f, .01f * (i + 1)), s.step(); assert(near(s.out.gyro[0], .6f) && near(s.out.gyro[1], 0) && near(s.out.accel[1], std::cos(.3f)) && near(std::fabs(s.out.accel[2]), std::sin(.3f)));
+    s.h[R].tracked = false, s.step(3); assert(s.out.gyro[0] == 0 && s.out.gyro[1] == 0); s.h[R].tracked = true, s.turn(R, -1, 0), s.step(2); assert(near(s.out.gyro[1], 0));   // (found again somewhere else: no flick)
+    s.press(R, kTrigger), s.h[R].trigger = 1, s.step(); assert(s.only(kPadR2) && s.out.r2 == 1);
+}
+static void between() {
+    // what Link does, from the game's own word for it and what he has drawn
+    { const Doing bow = doing_of(0x2000041, kHeld), pot = doing_of(0x6000001, 0), rest = doing_of(0x410, kSword); assert(bow.aims && !bow.carries && pot.carries && !pot.aims && !rest.aims && !rest.carries && rest.drawn == kSword); }
+    // a grip held when a text or a menu comes is not L1 or R1 there, which turn pages; let go and pressed again it is
+    Sim s; s.d.drawn = kSword; s.press(L, kGrip), s.wait(.2f); assert(s.only(kPadL2)); s.d.playing = false, s.wait(.2f); assert(s.only(0)); s.let_go(L, kGrip), s.step(), s.press(L, kGrip), s.step(); assert(s.only(kPadL1));
+    s.d.playing = true, s.wait(.2f); assert(s.only(0)); s.let_go(L, kGrip), s.step(2); s.forget();
+    // gestures off: the grips are L1 and R1 in play too, and the hands do nothing of themselves
+    s.d.gestures = false; s.press(R, kGrip), s.step(2); assert(s.only(kPadR1)); s.let_go(R, kGrip), s.step(); s.forget(); swing(s, R), s.wait(.3f); assert(s.rises.empty());
+    // one of them alone, and none
+    Sim o; o.h[L] = Hand{}; o.press(R, kA), o.step(); assert(o.only(kPadCross) && o.out.present); o.h[R] = Hand{}; o.step(); assert(o.only(0) && !o.out.present && !o.out.motion);
+}
+int main() {
+    menus(), small_buttons(), items(), back(), strikes(), things(), aiming(), between();
+    {   // the fist round a handle: 32 degrees up from where the controller's own front points (Ghost-VR's measure)
+        Pose p{{1, 2, 3}, {0, 0, 0, 1}}; const float ahead[3] = {0, 0, -1}; float d[3]; const Pose g = grip_of(p); rotate(g.quat, ahead, d); assert(g.pos[1] == 2 && std::fabs(d[1] - .5299f) < 1e-3f && std::fabs(d[2] + .8480f) < 1e-3f);
+        p.quat[1] = p.quat[3] = .70710678f; rotate(grip_of(p).quat, ahead, d); assert(std::fabs(d[0] + .8480f) < 1e-3f && std::fabs(d[1] - .5299f) < 1e-3f && std::fabs(d[2]) < 1e-3f);
+    }
+    std::puts("hands: ok");
+}
+'''
+GEAR = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct { uint64_t x[32]; } Ctx;
+typedef void (*A64Fn)(Ctx *c);
+static uint8_t memory[0x8000];
+#define HOS_HEAP_BASE 0x1000ULL
+static void *hos_guest_range(uint64_t a, uint64_t n) { return a + n <= sizeof memory ? memory + a : NULL; }
+static uint64_t recomp_load64(Ctx *c, uint64_t a) { uint64_t v; (void)c; assert(a >= 0x1000 && a + 8 <= sizeof memory); memcpy(&v, memory + a, 8); return v; }
+static uint32_t recomp_load32(Ctx *c, uint64_t a) { uint32_t v; (void)c; assert(a >= 0x1000 && a + 4 <= sizeof memory); memcpy(&v, memory + a, 4); return v; }
+static uint8_t recomp_load8(Ctx *c, uint64_t a) { (void)c; assert(a >= 0x1000 && a < sizeof memory); return memory[a]; }
+static int calls; static uint64_t called_for;
+static void away(Ctx *c) { calls++, called_for = c->x[0], assert(!(c->x[31] & 15) && c->x[31] < 0x7777), memset(c, 0xee, sizeof *c); }
+static A64Fn a64_lookup(uint64_t a) { return a == 0x804c8690ULL ? away : NULL; }
+static void hos_log(const char *f, ...) { (void)f; }
+#include "host/oot_gear.h"
+static void put64(uint64_t a, uint64_t v) { memcpy(memory + a, &v, 8); }
+static void put32(uint64_t a, uint32_t v) { memcpy(memory + a, &v, 4); }
+enum { PARTS = 0x1000, USER = 0x1400 };
+/* a thing in one of the places of Link's equipment, as the game has it */
+static uint64_t thing(int place, uint32_t state) {
+    const uint64_t entry = 0x3000 + 0x800 * place, actor = entry + 0x80, parts = entry + 0x300, equipment = entry + 0x500, handle = USER + 0x20 + 0x18 * place;
+    put64(handle + 8, entry), put32(handle + 0x10, 7 + place), put32(entry + 0x48, 7 + place), put64(entry + 0x40, actor), put64(actor + 0x270, parts), put64(parts + 0x1d8, equipment);
+    memory[equipment + 0x98] = 1, put32(equipment + 0x9c, state); return equipment;
+}
+int main(void) {
+    static Ctx c, was;
+    for (int i = 0; i < 8; i++) put32(USER + 0x20 + 0x18 * i + 0x10, UINT32_MAX);   /* (nothing there) */
+    assert(oot_gear_drawn(&c, PARTS) == 0); put64(PARTS + 0x200, USER); assert(oot_gear_drawn(&c, PARTS) == 0);
+    const uint64_t sword = thing(0, 1), shield = thing(4, 1); assert(oot_gear_drawn(&c, PARTS) == 0x11);
+    put32(sword + 0x9c, 2), put32(shield + 0x9c, 0); assert(oot_gear_drawn(&c, PARTS) == 0);                      /* (on his back) */
+    put32(sword + 0x9c, 1), memory[sword + 0x98] = 0; assert(oot_gear_drawn(&c, PARTS) == 0); memory[sword + 0x98] = 1;
+    thing(1, 1); assert(oot_gear_drawn(&c, PARTS) == 3);
+    put32(USER + 0x20 + 0x10, 99); assert(oot_gear_drawn(&c, PARTS) == 2);                                        /* (the place has had another thing since) */
+    put64(USER + 0x20 + 0x18 + 8, 0x7ffffff0), put64(USER + 0x20 + 0x18 * 4 + 8, 0x3001); assert(oot_gear_drawn(&c, PARTS) == 0);   /* (no memory of the game's) */
+    /* put away: the game's own call for Link, and everything of the thread as it was after it */
+    for (int i = 0; i < 32; i++) c.x[i] = 0x7000 + i; c.x[31] = 0x7777; was = c; oot_gear_put_away(&c, 0x5550); assert(calls == 1 && called_for == 0x5550 && !memcmp(&c, &was, sizeof c));
+    puts("gear: ok"); return 0;
+}
+'''
+PAD = r'''
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "host/headset_hands.h"
+enum { PAD_L3 = 2, PAD_R3 = 4, PAD_L1 = 0x400, PAD_R1 = 0x800, PAD_CROSS = 0x4000, PAD_SQUARE = 0x8000 };
+struct pad_sample { uint32_t buttons; uint8_t left_x, left_y, right_x, right_y, l2, r2; float accel[3], gyro[3]; };
+static int walked, looked; static float stick_x;
+void hos_headset_stick(float *x, float *y, int lock) { (void)lock; walked++; const float t = *x; *x = -*y, *y = t; }   /* (the head is turned a quarter) */
+void hos_headset_look(float *x, float *y, int lock) { (void)lock; looked++; stick_x = *x; *x = *y = 0; }
+@SOURCE@
+int main(void) {
+    const struct pad_sample rest = {.left_x = 128, .left_y = 128, .right_x = 128, .right_y = 128};
+    struct headset_hands h = {.buttons = PAD_SQUARE, .left = {1, 0}, .right = {0, -.5f}, .l2 = 1};
+    /* beside a DualSense: the buttons of both, of each stick and trigger the one that is pushed further */
+    struct pad_sample s = rest; s.buttons = PAD_CROSS, s.left_x = 100, s.right_x = 255, s.r2 = 90; pad_add_hands(&s, &h);
+    assert(s.buttons == (PAD_CROSS | PAD_SQUARE) && s.left_x == 255 && s.left_y == 128 && s.right_x == 255 && s.right_y == 128 && s.l2 == 255 && s.r2 == 90);
+    s = rest, pad_add_hands(&s, &h); assert(s.right_x == 128 && s.right_y > 185 && s.right_y < 197);   /* (down is more in the pad's numbers) */
+    h = (struct headset_hands){.left = {NAN, 7}, .l2 = -3, .r2 = NAN}; s = rest, pad_add_hands(&s, &h); assert(s.left_x == 128 && s.left_y == 0 && s.l2 == 0 && s.r2 == 0 && s.buttons == 0);
+    /* forward is where the player looks, and the right stick turns them, but not in the game's two item menus: L1's is pointed at with the right stick, R1's turned with the left */
+    s = rest, s.left_y = 0, s.right_x = 255, pad_turn_sticks(&s); assert(walked == 1 && looked == 1 && s.left_x == 0 && s.left_y > 125 && s.right_x == 128);
+    s = rest, s.buttons = PAD_L1, s.left_y = 0, s.right_x = 255, pad_turn_sticks(&s); assert(walked == 2 && s.right_x == 255 && stick_x == 0);   /* (the player does not go on turning meanwhile) */
+    s = rest, s.buttons = PAD_R1, s.left_y = 0, s.left_x = 200, pad_turn_sticks(&s); assert(walked == 2 && s.left_x == 200 && s.left_y == 0);
+    puts("pad: ok"); return 0;
+}
+'''
+def between(text, start, end):
+    i = text.index(start); return text[i:text.index(end, i) + len(end)]
+def c_test(code):
+    with tempfile.TemporaryDirectory() as d:
+        s = Path(d) / 't.c'; s.write_text(code); exe = Path(d) / 't'
+        subprocess.run([shutil.which('clang') or shutil.which('gcc'), '-std=gnu11', '-g', '-Wall', '-Wno-unused-function', '-Wno-misleading-indentation', '-Wno-pointer-bool-conversion', '-Wno-address', '-iquote', str(ROOT), str(s), '-lm', '-o', str(exe)], check=True)
+        print(subprocess.run([str(exe)], check=True, capture_output=True, text=True, timeout=60).stdout.strip())
+def main():
+    c_test(GEAR)
+    platform = (ROOT / 'host/ps5/platform.c').read_text()
+    c_test(PAD.replace('@SOURCE@', ''.join(between(platform, f'\nstatic void\n{name}(', '\n}\n') for name in ('pad_turned', 'pad_turn_sticks', 'pad_add_hands'))))
+    # the hands are read before the DualSense and added after it; with the headset taken off the pad is the DualSense alone again
+    poll = between(platform, '\npad_poll(struct pad *pad)', '\n}\n')
+    assert poll.index('hos_headset_hands(') < poll.index('scePadRead(') < poll.index('pad_add_hands(') < poll.index('(void)pad_player(0, pad);')
+    main_c = between((ROOT / 'host/hos_main.c').read_text(), 'void hos_oot_lift_player(Ctx *c, uint64_t actor) {', '\n}\n')
+    assert main_c.index('headset_link(') < main_c.index('headset_doing(') < main_c.index('if (headset_put_away()) oot_gear_put_away(c, actor);')
+    cxx = shutil.which('clang++') or shutil.which('g++')
+    with tempfile.TemporaryDirectory() as d:
+        s = Path(d) / 't.cpp'; s.write_text(CODE); exe = Path(d) / 't'
+        subprocess.run([cxx, '-std=c++20', '-O1', '-g', '-Wall', '-Wno-misleading-indentation', *(['-fsanitize=address,undefined'] if sys.platform != 'win32' else []), '-iquote', str(ROOT), str(s), '-o', str(exe)], check=True)
+        r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        assert not r.returncode, r.stdout + r.stderr[-3000:]
+        print(r.stdout.strip())
+    # the buttons' numbers are the console's (host/ps5/platform.h), and the hands' those of the library
+    hands, pad, lib = ((ROOT / p).read_text() for p in ('gpu/headset/hands.h', 'host/ps5/platform.h', 'third_party/psvr2/psvr2.h'))
+    ours = {k.upper(): int(v, 16) for k, v in re.findall(r'\bkPad(\w+) = (0x[0-9a-f]+)', hands)}
+    theirs = {k: int(v, 16) for k, v in re.findall(r'\bPAD_(\w+) = (0x[0-9A-Fa-f]+)', pad)}
+    theirs['TOUCH'] = theirs.pop('TOUCH_PAD')
+    for k in ('L2', 'R2'): theirs[k] = int(re.search(rf'\bPAD_{k}\b\D*(0x[0-9A-Fa-f]+)', (ROOT / 'third_party/psvr2/psvr2.c').read_text()).group(1), 16)
+    assert len(ours) == 16 and all(theirs[k] == v for k, v in ours.items()), (ours, theirs)
+    for name, theirs in (('Trigger', 'TRIGGER'), ('Grip', 'GRIP'), ('A', 'A'), ('B', 'B'), ('X', 'X'), ('Y', 'Y'), ('Menu', 'MENU'), ('Stick', 'STICK')):
+        assert re.search(rf'\bk{name} = 1u << (\d)', hands).group(1) == re.search(rf'PSVR2_BTN_{theirs} = 1u << (\d)', lib).group(1), name
+    print('PASS: the Sense controllers: their buttons, the sword over the shoulder, strikes, the shield, things taken and thrown, aiming')
+if __name__ == '__main__':
+    main()

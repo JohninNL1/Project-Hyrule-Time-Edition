@@ -178,6 +178,8 @@ using Paint = uint64_t (*)(int slot, const Tracking& now, const float look[4]);
 void first_person(bool on);
 /// How the right stick turns the player there: 0 in steps of 30 degrees, else smoothly as long as it is held, at most so many degrees a second. As above
 void turning(float smooth);
+/// The Sense controllers (hands.h): whether the player's hands press buttons by what they do, and whether our settings menu is open. As above
+void hands(bool gestures, bool menu);
 /// The player asked for the other view, both sticks held (once for each time)
 bool view_asked();
 /// Whether the world is drawn from Link's eyes at this moment (not while he aims or in a cutscene), and whether something that stands at `place` is his.

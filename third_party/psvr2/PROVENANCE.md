@@ -8,7 +8,8 @@ Changed here, all in `psvr2.c` and its header, as the Star Fox port changes them
 - a half-rate start whose display call fails is an error, not a start (two places);
 - no message on the screen when there is no headset: playing on the TV is normal for this title;
 - a start that fails half way ends the headset library again;
-- `psvr2_wear_sensor()`: whether the headset is on a head, before its display and tracker are started.
+- `psvr2_wear_sensor()`: whether the headset is on a head, before its display and tracker are started;
+- `psvr2_controller.sight`: whether the cameras see a Sense controller, or it is where they lost it.
 
 SHA-256 of the originals:
 

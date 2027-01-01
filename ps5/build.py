@@ -332,7 +332,7 @@ def jobs_for(rt64, gen_dir):
     # the PS VR2 (gpu/headset; its link to the headset is third_party/psvr2)
     psvr2 = os.path.join(ROOT, "third_party", "psvr2")
     headset_digest = vk_digest + tree_digest(os.path.join(ROOT, "gpu", "headset"), psvr2)
-    for name in ("session.cpp", "present.cpp", "world.cpp"):
+    for name in ("session.cpp", "present.cpp", "world.cpp", "arms.cpp"):
         out.append((os.path.join(ROOT, "gpu", "headset", name), os.path.join(OUT, "obj", "headset_" + name[:-4] + ".o"),
                     vfl + ["-DHYRULE_HEADSET", "-I" + psvr2], headset_digest))
     for name in ("psvr2.c", "gvr_stats.c"):

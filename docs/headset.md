@@ -6,7 +6,7 @@ this program's menu are on a large screen that stands still in front of you. The
 the headset. It is the same title as on the TV.
 
 Put the headset on while the game runs: after a moment the picture is there, straight ahead of where you look. Take it off and you play on the TV
-again; the game does not stop for either. The controller stays the DualSense. Forward on the left stick is away from
+again; the game does not stop for either. You play with the DualSense, or with the headset's own [Sense controllers](#the-sense-controllers). Forward on the left stick is away from
 the game's camera, wherever you look; the right stick turns that camera, and you with it. The hearts, the items and the map hang on a panel in front of you, which follows your head slowly. Press both
 sticks (L3 + R3) to make where you look now straight ahead; hold them for most of a second to change between third and first person.
 
@@ -31,6 +31,34 @@ as long as you hold the stick, and slower when you push it less: for playing sea
 
 While you hold ZL (L2) you turn towards what Link faces. When you aim, in cutscenes and in menus it is as in third person.
 
+## The Sense controllers
+
+New, and not tried on a console yet. Switch them on and they play, beside the DualSense or without it. The buttons are those of a DualSense with the same name, so what
+the game shows on the screen is right. Only these are different while you play:
+
+| On the Sense controllers | What it does |
+| --- | --- |
+| **L1 or R1 over your shoulder** | Takes the sword, in the hand you do it with. Again with that hand: puts everything away. The cameras cannot see a hand behind your head, so where it went out of sight counts. |
+| **A swing** | Strikes, once the sword is out. |
+| **L1 or R1 of the other hand**, held | The shield. L2 does it too, as on the DualSense. |
+| **L1 or R1 low or in front of you**, nothing drawn | Takes what is there: picks up, opens, talks (Cross). Let go to put it down, or let go while the hand moves to throw it that way. |
+| **Aim with R2** | Point the right controller: it turns the aim as a DualSense's motion does, if Motion controls is on. |
+| **L3**, held, or clicked once | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
+| **R3**, held, or clicked once | The quick item menu (the DualSense's L1): point with the right stick. |
+| **L3 held, right stick up or down** | Up: the mask or the Lens of Truth. Down: the boots (the DualSense's two arrows). |
+| **Options**, **Create** | Pause, and the map. Both together: this program's settings. Held for a second: where you look now is straight ahead. |
+| **L3 + R3** | As on the DualSense: straight ahead, and held for most of a second the other view. |
+
+In first person you see your own hands: Link's arms go where yours are, his fingers close with L1, R1, L2 and R2, and what he has drawn is in them, the sword in
+the hand that took it and the shield in the other. His body is not drawn then. A hand the cameras lose stays where it was for half a second and is gone after that. Leave both
+controllers lying for ten seconds, or switch them off, and Link has his own arms and body again. In third person, and while you aim, he always has.
+
+The log tells what your hands did, for when something feels wrong: where a hand was as L1 or R1 closed and what came of it, how fast a strike was, and for how long the
+cameras did not see a hand.
+
+L3 is not the sprint there: hold Cross while you run. In the game's menus, its texts and cutscenes L1, R1, L3 and R3 are the DualSense's again, and in this
+program's settings the left stick moves through the rows. **VR gestures** (Gameplay tab) off: L1 and R1 are buttons only, as on a DualSense, and your hands do nothing by themselves.
+
 The world is sharpest where your eyes look: the headset's eye tracking says where that is. It has to be on and set up in the PS5's Settings >
 Accessories > PlayStation VR2. Without it the middle of the view is the sharp part, and a little larger.
 
@@ -47,6 +75,7 @@ Accessories > PlayStation VR2. Without it the middle of the view is the sharp pa
 | `HOS_HEADSET_SHARP=<0 to 100>` | How much it is sharpened there (50). 0: not. |
 | `HOS_HEADSET_PICTURE=0` | The VR picture for this run, whatever the row says: `0` to `3`, in the order above. |
 | `HOS_HEADSET_FIRST=1` | First person for this run, whatever the row says; `0`: third person. |
+| `HOS_HEADSET_ARMS=0` | With the Sense controllers too, Link keeps his own arms and body in first person. |
 | `HOS_HEADSET_TURN=<degrees>` | How far a push of the right stick turns you in first person, whatever the VR turning row says. 0: smoothly. |
 | `HOS_HEADSET_SHOTS=<folder>` | With that test: some of the pictures for both eyes, as `eyes_<n>.ppm`. |
 
@@ -68,6 +97,13 @@ Accessories > PlayStation VR2. Without it the middle of the view is the sharp pa
   later for it. Looking round has no such delay. The HUD is left out of it. After VIVR's BLEND 60.
 - First person is the same with another place for the camera: `host/hos_main.c` gives Link's feet at each of his updates, and `world.h` keeps the
   direction the player's room has in the world (`Heading`), as the game's camera swings behind Link.
+- The Sense controllers: `gpu/headset/hands.h` turns where the hands are and how they move into the buttons of a pad, `session.cpp` reads them once for each of the
+  headset's frames, and `host/ps5/platform.c` adds them to the DualSense's. What Link has drawn is read from the game (`host/oot_gear.h`), and putting it away is the game's
+  own call, because its button rolls while he runs and talks beside somebody. After OcarinaVR, LongshotVR and Longshot.
+- The hands: `gpu/headset/arms.h` lays Link's arms from the player's shoulders to their hands, and `arms.cpp` says for each thing the game draws near him whether it is one of
+  his arms, something he holds, or neither. `own_arms` in `gpu/vk/vk_draw.cpp` gives the graphics chip those bone matrices for the scene's picture alone: the game's own, with which he walks,
+  strikes and has a shadow, stay as they are. Which triangles are his arms is in `hyrule_arms.bin`, made from your own game when the title is built (`nx2/link_arms.py`). Without that
+  file all is as the game draws it. After OcarinaVR and LongshotVR; how a Sense controller sits in a fist is GhostVR's measure.
 - `gpu/headset/present.cpp` draws the large screen: the finished picture for the TV, with the menu and the loading screens, on a screen in front of the
   player (`screen.comp`), 1920x2160 for each eye. Nothing waits for it. The memory for it, 190 MB, is taken when a headset is put on for the first time.
 - `third_party/psvr2` is the link to the headset, from GhostVR.
@@ -79,8 +115,10 @@ scene of which each eye's picture is known.
 
 ## What is still missing
 
-- First person has no hands or items of its own: you see Link's arms and what he holds as the game draws them, without his face and hair (his shadow has them)
+- With the DualSense, first person has no hands of its own: you see Link's arms and what he holds as the game draws them, without his face and hair (his shadow has them)
   when he turns towards you.
-- Aiming (slingshot, bow) follows the stick and not your head, and its mark is on the panel, not in the world.
+- With the Sense controllers only the swords, the shields, the Deku Stick and the Megaton Hammer are in your hands. Bombs, pots, bottles, the ocarina, the boomerang and the rest are where
+  the game has them. Every strike is one of the game's own: where your blade goes does not decide what it hits. His shadow moves as the game has him.
+- Aiming (slingshot, bow) follows the stick or the controller's turning and not your head, and its mark is on the panel, not in the world.
 - Marks the game draws at a place in the world are on the panel too, and can be beside that place.
 - Both eyes are taken to look the same way. The log says so when a headset's do not.

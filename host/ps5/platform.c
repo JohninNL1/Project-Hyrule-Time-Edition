@@ -10,6 +10,7 @@
  */
 #include "platform.h"
 #include "file_permissions.h"
+#include "../headset_hands.h"
 
 #include <ps5platform/klog.h>
 
@@ -204,6 +205,11 @@ struct pad_player_state {
    double motion_read_at; /* monotonic receipt time of the last advancing, title-owned sample */
    uint64_t motion_timestamp; /* kept even when motion_read_at is invalidated */
    bool motion_seen;
+   /* (gpu/headset) player 0: the controller alone, before the Sense controllers are added to it; whether they were; and whether they
+    * were used last, so the motion is theirs */
+   struct pad_sample own;
+   bool own_connected, hands, hands_used, hands_motion;
+   float hands_accel[3], hands_gyro[3];
 };
 
 static struct pad_player_state pad_states[PAD_PLAYERS];
@@ -348,6 +354,12 @@ pad_fill(const struct pad_player_state *state, struct pad *pad)
    pad->r2 = state->last.r2 / 255.0f;
    const bool motion = state->handle >= 0 && state->connected && state->motion_handle == state->handle &&
                        state->motion_read_at > 0 && now_seconds() - state->motion_read_at <= 0.1;
+   if (state->hands && state->hands_used) { /* (the Sense controllers': pad_add_hands) */
+      pad->motion_valid = state->hands_motion;
+      memcpy(pad->accel, state->hands_accel, sizeof(pad->accel));
+      memcpy(pad->gyro, state->hands_gyro, sizeof(pad->gyro));
+      return;
+   }
    pad->motion_valid = motion;
    for (int i = 0; i < 3; i++) {
       pad->accel[i] = motion ? state->last.accel[i] : 0.0f;
@@ -370,7 +382,8 @@ pad_turned(uint8_t *across, uint8_t *down, void (*turn)(float *x, float *y, int 
 }
 
 /* (gpu/headset) The game walks Link by its own camera; the player looks round by themself. Turned by their head, forward is where they look.
-   In first person the right stick turns the player (ZL held: towards what Link faces), and the game does not get it */
+   In first person the right stick turns the player (ZL held: towards what Link faces), and the game does not get it. Not so in the game's
+   two item menus, which keep their sticks: R1's row is turned with the left one, L1's quick menu is pointed at with the right one */
 static void
 pad_turn_sticks(struct pad_sample *s)
 {
@@ -378,8 +391,52 @@ pad_turn_sticks(struct pad_sample *s)
    extern void hos_headset_look(float *x, float *y, int lock) __attribute__((weak));
    if (!hos_headset_stick || !hos_headset_look)
       return;
-   pad_turned(&s->left_x, &s->left_y, hos_headset_stick, 0);
-   pad_turned(&s->right_x, &s->right_y, hos_headset_look, s->l2 > 64);
+   if (!(s->buttons & PAD_R1))
+      pad_turned(&s->left_x, &s->left_y, hos_headset_stick, 0);
+   if (!(s->buttons & PAD_L1)) {
+      pad_turned(&s->right_x, &s->right_y, hos_headset_look, s->l2 > 64);
+   } else { /* (the player turns no further meanwhile) */
+      float x = 0.0f, y = 0.0f;
+      hos_headset_look(&x, &y, 0);
+   }
+}
+
+/* (gpu/headset) The PS VR2's Sense controllers are player 0's pad too: their buttons beside the DualSense's, and of each stick and
+ * trigger the one that is pushed further */
+static void
+pad_add_hands(struct pad_sample *s, const struct headset_hands *h)
+{
+   s->buttons |= h->buttons;
+   uint8_t *const at[2][2] = {{&s->left_x, &s->left_y}, {&s->right_x, &s->right_y}};
+   const float *const to[2] = {h->left, h->right};
+   for (int i = 0; i < 2; i++) {
+      float v[2], far = 0.0f, was = 0.0f;
+      for (int k = 0; k < 2; k++) {
+         const float w = k ? -to[i][k] : to[i][k], now = (*at[i][k] - 128.0f) / 127.0f;
+         v[k] = !(w == w) ? 0.0f : w < -1.0f ? -1.0f : w > 1.0f ? 1.0f : w;
+         far += v[k] * v[k], was += now * now;
+      }
+      for (int k = 0; far > was && k < 2; k++)
+         *at[i][k] = (uint8_t)(v[k] < -0.999f ? 0.0f : 128.5f + 127.0f * v[k]);
+   }
+   uint8_t *const pull[2] = {&s->l2, &s->r2};
+   const float by[2] = {h->l2, h->r2};
+   for (int i = 0; i < 2; i++) {
+      const float v = !(by[i] > 0.0f) ? 0.0f : by[i] > 1.0f ? 1.0f : by[i];
+      if (v * 255.0f > *pull[i])
+         *pull[i] = (uint8_t)(v * 255.0f + 0.5f);
+   }
+}
+
+/* A hand on a controller: a button, or a stick well off its middle */
+static bool
+pad_touched(const struct pad_sample *s)
+{
+   const uint8_t sticks[4] = {s->left_x, s->left_y, s->right_x, s->right_y};
+   for (int i = 0; i < 4; i++)
+      if (sticks[i] < 88 || sticks[i] > 168)
+         return true;
+   return s->buttons != 0;
 }
 
 void
@@ -390,6 +447,8 @@ pad_poll(struct pad *pad)
       pad_next_scan = now_seconds() + PAD_SCAN_SECONDS;
    }
    static struct pad_sample samples[64];
+   struct headset_hands hands;
+   const bool with_hands = hos_headset_hands && hos_headset_hands(&hands);
    for (int player = 0; player < PAD_PLAYERS; player++) {
       struct pad_player_state *state = pad_state(player);
       if (state == NULL)
@@ -400,8 +459,11 @@ pad_poll(struct pad *pad)
          state->connected = false, state->motion_handle = -1, state->motion_read_at = 0;
       for (int i = 0; i < count && i < 64; i++) {
          const struct pad_sample *s = &samples[i];
-         if (player == 0 && s->connected && !(s->buttons & PAD_INTERCEPTED))
-            pad_turn_sticks(&samples[i]);
+         if (player == 0 && s->connected && !(s->buttons & PAD_INTERCEPTED)) {
+            state->own = *s;
+            if (!with_hands)
+               pad_turn_sticks(&samples[i]);
+         }
          state->taken[state->taken_count++] = (struct pad_reading){
             s->buttons, s->left_x, s->left_y, s->right_x, s->right_y, s->l2, s->r2,
             s->connected != 0, s->timestamp_us};
@@ -424,6 +486,33 @@ pad_poll(struct pad *pad)
          }
       }
    }
+   struct pad_player_state *const one = pad_state(0);
+   if (one != NULL && (with_hands || one->hands)) {   /* (gpu/headset: the Sense controllers) */
+      static const struct pad_sample rest = {.left_x = 128, .left_y = 128, .right_x = 128, .right_y = 128};
+      if (!one->hands)
+         one->own_connected = one->connected;
+      else if (one->taken_count > 0)
+         one->own_connected = one->taken[one->taken_count - 1].connected;
+      struct pad_sample both = one->own_connected ? one->own : rest;
+      if (with_hands) {
+         struct pad_sample theirs = rest;
+         pad_add_hands(&theirs, &hands);
+         if (pad_touched(&theirs) || !one->own_connected)
+            one->hands_used = true;
+         else if (pad_touched(&both))
+            one->hands_used = false;
+         pad_add_hands(&both, &hands);
+         one->hands_motion = hands.motion != 0;
+         memcpy(one->hands_accel, hands.accel, sizeof(hands.accel));
+         memcpy(one->hands_gyro, hands.gyro, sizeof(hands.gyro));
+      }
+      if (with_hands || one->own_connected)
+         pad_turn_sticks(&both);
+      both.connected = with_hands || one->own_connected;
+      one->last = both;
+      one->connected = both.connected != 0;
+      one->hands = with_hands;
+   }
    (void)pad_player(0, pad);
    {  /* (gpu/headset: L3 and R3 together put the PS VR2's screen in front of the player again) */
       extern void hos_headset_sticks(int both) __attribute__((weak));
@@ -443,6 +532,8 @@ pad_motion(bool on)
       return true;
    const int r = scePadSetMotionSensorState(state->handle, on);
    if (r < 0) {
+      if (state->hands)   /* (gpu/headset: the DualSense is off; the Sense controllers have their own) */
+         return true;
       say("pad: motion sensors not turned %s (%#x)", on ? "on" : "off", (unsigned)r);
       return false;
    }
@@ -467,10 +558,17 @@ pad_players(void)
    uint32_t players = 0;
    for (int player = 0; player < PAD_PLAYERS; player++) {
       const struct pad_player_state *state = pad_state(player);
-      if (state != NULL && state->connected)
+      if (state != NULL && (state->hands ? state->own_connected : state->connected))
          players |= 1u << player;
    }
    return players;
+}
+
+bool
+pad_playing(void)
+{
+   const struct pad_player_state *state = pad_state(0);
+   return state != NULL && state->connected;
 }
 
 bool
@@ -510,6 +608,8 @@ pad_player_vibrate(int player, float large, float small)
    const float l = large < 0.0f ? 0.0f : large > 1.0f ? 1.0f : large;
    const float s = small < 0.0f ? 0.0f : small > 1.0f ? 1.0f : small;
    const uint8_t motors[2] = {(uint8_t)(l * 255.0f), (uint8_t)(s * 255.0f)};
+   if (player == 0 && hos_headset_rumble)   /* (gpu/headset: in the Sense controllers too) */
+      hos_headset_rumble(l > s ? l : s);
    (void)scePadSetVibration(state->handle, motors);
 }
 

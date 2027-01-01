@@ -1761,6 +1761,8 @@ int hos_oot_opening(Ctx *c, int mode) {
     return 0;
 }
 
+#include "oot_gear.h"   /* (what Link has drawn, for the headset's hands) */
+
 void hos_oot_lift_player(Ctx *c, uint64_t actor) {
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     flight_pose_actor = 0;
@@ -1779,7 +1781,10 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
         for (int i = 0; i < 3; i++) bits[i] = recomp_load32(c, actor + 796 + 4 * i);
         memcpy(place, bits, sizeof place);
         oot_gamedata_bool(c, 0xcea220d3u, &child);   /* Sequence_IsChildhood */
-        headset_link(place, child, (recomp_load32(c, movement - 0x1d50 + 0x1f60) & 0x2000000u) != 0);
+        const uint32_t state = recomp_load32(c, movement - 0x1d50 + 0x1f60);
+        headset_link(place, child, (state & 0x2000000u) != 0);
+        headset_doing(state, oot_gear_drawn(c, components));   /* (the Sense controllers' gestures: gpu/headset/hands.h) */
+        if (headset_put_away()) oot_gear_put_away(c, actor);
     }
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     if (!oot_event_playing(c)) hos_oot_opening(c, 3);   /* the opening has let Link go: later events keep their own skip */

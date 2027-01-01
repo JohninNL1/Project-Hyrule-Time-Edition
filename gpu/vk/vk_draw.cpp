@@ -4503,6 +4503,34 @@ void task_noocc_note(uint64_t addr, uint32_t before) {
         logf("vk: task occlusion test off: bank 3 at %#llx word 1920 %#x -> %#x (%lld so far; RX_VK_TASK_NOOCCL)",
              (unsigned long long)addr, before, before & ~16u, (long long)n.load(std::memory_order_relaxed));
 }
+#ifdef HYRULE_HEADSET
+/// (PS VR2, first person, with the Sense controllers) The draw this thread is in, when it is of Link's arms or of what he holds: its bone matrices, at the
+/// player's hands, for the uniform buffer the game has its own in (own_arms, below)
+struct OwnPiece {
+    bool on = false;
+    uint64_t palette = 0;
+    headset::Piece piece;
+    std::vector<float> rows;
+    struct { uint64_t epoch = 0, palette = 0, serial = 0, at = 0, n = 0; VkBuffer buf = VK_NULL_HANDLE; } sent;   // (his pieces have one skeleton: one copy a recording)
+};
+static OwnPiece& own_piece() { static thread_local OwnPiece o; return o; }
+static std::atomic<int> own_pieces_now{0};   // (how many threads are in one)
+/// Where its matrices are in the recording's stream; false: no room
+static bool own_rows(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo& bi) {
+    OwnPiece& o = own_piece();
+    if (!o.on || addr != o.palette || n > o.rows.size() * sizeof(float)) return false;
+    auto& m = o.sent;
+    if (m.epoch != cur->ub_snap_epoch || m.palette != addr || m.serial != o.piece.serial || m.n < n || m.buf != cur->stream) {
+        if (!stream_reserve(n, align)) return false;
+        const uint64_t at = stream_alloc(n, align);
+        if (at == UINT64_MAX) return false;
+        std::memcpy(cur->mapped + at, o.rows.data(), n);
+        m = {cur->ub_snap_epoch, addr, o.piece.serial, at, n, cur->stream};
+    }
+    bi = {m.buf, m.at, n};
+    return true;
+}
+#endif
 VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_t index) {
     VkDescriptorBufferInfo bi{VK_NULL_HANDLE, 0, VK_WHOLE_SIZE};
     const uint64_t align = std::max<uint64_t>(dev.props.limits.minUniformBufferOffsetAlignment, 16);
@@ -4588,6 +4616,9 @@ VkDescriptorBufferInfo uniform_range(const NvnState& s, const Stage& st, uint32_
         const uint64_t want = used ? std::max<uint64_t>(used, 16) : std::max<uint64_t>(u.size, 16);
         const uint64_t n = std::min<uint64_t>(std::min<uint64_t>(want, u.size ? std::max<uint64_t>(u.size, 16) : want),
                                               dev.props.limits.maxUniformBufferRange);
+#ifdef HYRULE_HEADSET
+        if (own_pieces_now.load(std::memory_order_relaxed) && st.nvn_stage == 0 && own_rows(u.addr, n, align, bi)) return bi;
+#endif
         // (updates the stream made to this range in this submission or ones still in flight: a copy with them in)
         // (room first: the overlay copies into the stream's mapping, which a move to a bigger stream in the middle would change)
         if (stream_reserve(n, align))
@@ -10182,7 +10213,12 @@ static bool motion_later(const SkinnedDraw& k, bool rigid) {
     }
     if (!mine) return false;
     MotionNotes* const q = motion_queue.load(std::memory_order_relaxed);
-    if (motion_thread_now && memory_live_reads() && ub_none_over(k.object, 0x4c) &&
+#ifdef HYRULE_HEADSET
+    const bool here = own_pieces_now.load(std::memory_order_relaxed) != 0;   // (its bones are only this thread's)
+#else
+    constexpr bool here = false;
+#endif
+    if (motion_thread_now && !here && memory_live_reads() && ub_none_over(k.object, 0x4c) &&
         (!k.bones || ub_none_over(k.bones, rigid ? 48 : std::min<uint64_t>(k.bones_size, 512 * 48)))) {
         q->put({k, texture_frame_no(), rigid, motion_thread_mode() == 1 || !motion_still_now});
         return true;
@@ -10591,6 +10627,67 @@ static bool own_head(NvnState& s, const DrawArgs& d) {
         logf("vk: headset: Link's own head left out (%llu bytes of points, %d drawn, %s)", (unsigned long long)s.vbuf[0].size, (int)d.count, at.n && at.color[0] ? "colour" : "depth");
     return true;
 }
+/// (the same, with the player's hands in the picture) Whether a draw is of Link or of what he holds: 0 not, so as the game has it; 1 left out; 2 with the matrices in
+/// own_piece(). In the game's own picture alone: his shadow keeps the game's
+static int own_arms(NvnState& s, const DrawArgs& d) {
+    const nvn_p_bind_buf &camera = s.ubo[0][0], &object = s.ubo[0][1];
+    if (d.mesh || !d.indexed || d.indirect || !headset::arms_may(s.vbuf[0].size, s.ubo[0][3].size, s.ubo[0][4].size)) return 0;
+    const Targets at = targets(s);
+    float place[3], view[0x130 / 4];   // (the camera's view-projection at 0x30 and its projection at 0x70, vk_temporal.cpp)
+    if (!temporal_scene_size(at.width, at.height) || !camera.addr || camera.size < sizeof view || !object.addr || object.size < 0x4c) return 0;
+    if (!ub_read(object.addr + 0x40, place, sizeof place) || !headset::is_link(place) || !ub_read(camera.addr, view, sizeof view)) return 0;
+    OwnPiece& o = own_piece();
+    for (const int at_buffer : {3, 4}) {
+        const nvn_p_bind_buf& bones = s.ubo[0][at_buffer];
+        if (!is_bone_palette(bones)) continue;
+        float game[headset::kThingRows * 12]{};
+        const uint32_t n = uint32_t(bones.size / 48);
+        if (n <= headset::kThingRows && !ub_read(bones.addr, game, n * 48)) continue;
+        o.piece = headset::arms_piece({s.vbuf[0].size, d.count, n, texture_frame_no(), view + 0x70 / 4, view + 0x30 / 4, place, game}, o.rows);
+        if (o.piece.what == headset::Piece::None) return 1;
+        if (o.piece.what == headset::Piece::Ours) { o.palette = bones.addr; return 2; }
+    }
+    return 0;
+}
+/// That, for as long as the draw takes: what is read of its matrices meanwhile (the motion for the upscaler too) is ours, and nothing bound with them stands for the next draw
+struct OwnDraw {
+    bool ours = false, gone = false;
+    CmdBound* cb = nullptr;
+    void begin(NvnState& s, const DrawArgs& d, CmdBound& bound) {
+        if (own_pieces_now.load(std::memory_order_relaxed) && own_piece().on) return void(ours = true);   // (drawn anew from inside: with a program in its program's place)
+        const int how = own_arms(s, d);
+        gone = how == 1, ours = how == 2;
+        if (!ours) return;
+        OwnPiece& o = own_piece();
+        cb = &bound, cb->desc.valid = false, o.on = true;
+        own_pieces_now.fetch_add(1, std::memory_order_relaxed), ub_alter(o.palette, o.rows.data(), o.rows.size() * sizeof(float));
+    }
+    ~OwnDraw() {
+        if (!cb) return;
+        own_piece().on = false, cb->desc.valid = false;
+        own_pieces_now.fetch_sub(1, std::memory_order_relaxed), ub_alter(0, nullptr, 0);
+    }
+};
+/// The triangles that are his arms, of every piece of him: one buffer, for good
+static VkBuffer own_indices() {
+    static const VkBuffer made = [] {
+        size_t n = 0;
+        const uint32_t* const from = headset::arms_indices(&n);
+        VkBuffer b = VK_NULL_HANDLE;
+        VmaAllocation memory = nullptr;
+        void* to = nullptr;
+        if (!n || !create_buffer(n * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, b, memory, &to) || !to) {
+            logf("vk: headset: no memory for Link's arms (%zu indices)", n);
+            return VkBuffer(VK_NULL_HANDLE);
+        }
+        std::memcpy(to, from, n * 4);
+        flush_mapped(memory, n * 4);
+        return b;
+    }();
+    return made;
+}
+#else
+struct OwnDraw { static constexpr bool ours = false; };
 #endif
 #include "vk_draw_runs.h"   // (RX_VK_RUNS: draws in a row the short way)
 void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
@@ -10602,13 +10699,19 @@ void draw(VkCommandBuffer cmd, NvnState& s, const DrawArgs& d) {
         return;
     }
 #endif
+    OwnDraw own;
+#ifdef HYRULE_HEADSET
+    own.begin(s, d, cb);
+    if (own.ours || own.gone) run_of_thread().on = false;
+    if (own.gone) return;
+#endif
     PROF_HOT(PROF_DRAW);
     FINE_N(FC_DRAWS, 1);
     draw_census::Scope census(g_census, d.mesh ? draw_census::kMesh : draw_census::kPlain, prof_now);
     whole_laps_begin(d.mesh);
     const int64_t passes_before = st_passes;
     RunCheck run_check;
-    if (DrawRun& draw_run = run_of_thread(); draw_run.on || runs_mode() >= 5) {   // (vk_draw_runs.h: it follows one like it, or begins a row of them)
+    if (DrawRun& draw_run = run_of_thread(); !own.ours && (draw_run.on || runs_mode() >= 5)) {   // (vk_draw_runs.h: it follows one like it, or begins a row of them)
         if ((draw_run.on && draw_run_next(cmd, s, d, draw_run, run_check)) || (!run_check.armed && draw_run_start(cmd, s, d, draw_run, run_check))) {
             if (g_census) {
                 census.kind(draw_census::kShort);
@@ -11593,6 +11696,14 @@ fallback_next_record:
             if (cnt) vkCmdDrawIndirectCount(cmd, args.buffer, args.offset, cnt.buffer, cnt.offset, std::max(d.max, 1), ind_stride);
             else vkCmdDrawIndirect(cmd, args.buffer, args.offset, std::max(d.max, 1), ind_stride);
         }
+#ifdef HYRULE_HEADSET
+    } else if (own.ours && own_piece().piece.kept) {   // (of this piece of Link, his arms alone)
+        const VkBuffer indices = own_indices();
+        if (!indices) SKIP_HERE();
+        bind_index(cmd, indices, own_piece().piece.first * 4ull, VK_INDEX_TYPE_UINT32);
+        occ.issue();
+        vkCmdDrawIndexed(cmd, own_piece().piece.kept, (uint32_t)std::max(1, d.instances), 0, d.base_vertex, (uint32_t)d.base_instance);
+#endif
     } else if (d.indexed) {
         const uint32_t unit = d.itype == 0 ? 1 : d.itype == 1 ? 2 : 4;
         BufferRef ib;
@@ -11619,14 +11730,14 @@ fallback_next_record:
     whole_lap(kWholeDraw);
     if (run_check.armed) run_check.compare(p, pe), run_st.whole_laps.on = false;   // (not timed: the comparison is of the check)
     // (vk_draw_runs.h: the draws after it may go the short way. Not after one with a stand-in of its program, or that reads one of the pass's targets)
-    if (!d.mesh && !d.indirect && (!search_twin || run_search_on()) && !samples && !p.fallback) {
+    if (!own.ours && !d.mesh && !d.indirect && (!search_twin || run_search_on()) && !samples && !p.fallback) {
         if (prepared) run_search_note(original, p);
         draw_run_begin(cmd, s, d, p, pe, pl, topo, at, types, vertex_complete);
     } else {
         draw_run_not();
     }
     whole_lap(kWholeNext);
-    if (!d.mesh) run_whole_note(p);
+    if (!d.mesh && !own.ours) run_whole_note(p);
     run_st.whole_laps.end(st_passes != passes_before ? &run_st.whole_opens : nullptr);
 }
 
