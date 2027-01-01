@@ -4,11 +4,11 @@ Project Hyrule's settings menu (in the source it is called the Insert menu, afte
 
 ## What the PS5 menu shows
 
-The title's own profile shows a short menu: only what does something on the PS5. Its first row, **Picture mode**, sets the output size, the frame rate, the upscaling and frame generation together ([picture modes](configuration.md#picture-modes)). 4K at 60 is offered only in a [build with QSSR](building.md#qssr-the-consoles-own-upscaler-for-testing). There is no row for the upscaler: QSSR where the title has it, else AMD FSR 4.
+The title's own profile shows a short menu: only what does something on the PS5. Its first row, **Picture mode**, sets the output size, the frame rate, the upscaling and frame generation together ([picture modes](configuration.md#picture-modes)). 4K at 60 is offered only in a [build with QSSR](building.md#qssr-and-pssr-the-consoles-own-upscaler), or on a PS5 Pro, which has PSSR for it (experimental, not tested on a console). There is no row for the upscaler: the console's own where the title has it, else AMD FSR 4.
 
 | Tab | Rows |
 | --- | --- |
-| Graphics | Picture mode, Render resolution, Lighter shadows, Shorter draw distance |
+| Graphics | Picture mode, Render resolution (PSSR scale in the 4K modes of a PS5 Pro), Lighter shadows, Shorter draw distance |
 | Audio | Volume, Speaker layout, Controller speaker and its volume, Microphone |
 | Gameplay | FPS counter with its position and size, Menu size, Field of view, Text speed, Text size, Skip title screen, Game language, Menu language, Skip opening, Quit |
 | Controls | Disable camera centering, Invert camera X and Y, Camera speed, Stick dead zone, Rumble strength, HD rumble, Light bar, Trigger feel, Motion (a page) |
@@ -19,6 +19,7 @@ The three rows under Picture mode:
 | Row | What it does | Applies | Saved as |
 | --- | --- | --- | --- |
 | Render resolution | How large the game draws its world before it is scaled up: 33, 42, 50, 58, 67, 75, 83, 92 or 100% of the picture's width and height. Each Picture mode starts on its own size and keeps the one you choose for it. | At once | `render_share_<mode>` |
+| PSSR scale | Only on a PS5 Pro, in the 4K modes, in place of Render resolution: how large the game draws its world before PSSR makes it 4K: 33, 42, 50, 58 or 67% of the picture's width and height (50%, the modes' own size). One choice for the three modes. | At once | `pssr_scale` |
 | Lighter shadows | The sun's shadows reach 200 instead of 3000, in two passes over the world instead of three, and characters' shadows fade out sooner. Far shadows go missing. The game reads two of its files with four numbers changed ([light_shadows.c](../host/ps5/light_shadows.c)); a mod with either file wins. | After a restart | `lighter_shadows` |
 | Shorter draw distance | The handheld mode's distances for simpler shapes, and for grass and trees, at the full picture size. | After a restart | `shorter_draw_distance` |
 
@@ -92,6 +93,7 @@ The FSR 4 profiles (`1080P-FSR4-60.txt` and `1080P-FSR4-FG60.txt`) pin the Outpu
 | Upscaler | Game's own, NVIDIA DLSS, NVIDIA DLAA, AMD FSR 3.1, AMD FSR 4, AMD FSR 4 Native AA, Off (no upscaling), Intel XeSS, Intel XeSS Native AA. Only the ones that can run are offered. | Game's own | Off (no upscaling) (`dlss=6`) | `dlss` | What scales the 3D up to the Output resolution. Off uses no upscaler, not even the game's network: the 3D is stretched to the output with a plain linear filter. | The FSR1 upscaling on PS5 is a Window scaling filter value, not an Upscaler value. The profiles turn off DLSS, DLAA, FSR 3.1, FSR 4 and XeSS for the run, so only Game's own and Off can run. AMD FSR 3.1 can still be listed where the GPU supports it, but `RX_VK_FSR=0` keeps it from running ([vk_fsr3.cpp](../gpu/vk/vk_fsr3.cpp)). In the FSR 4 profile, FSR 4 and FSR 3.1 both run. FSR 4 needs `prepared/hyrule_kernels.pack` ([its preparation](startup-and-cache.md#the-renderers-own-kernels)); FSR 3.1 draws until FSR 4 is ready. |
 | DLSS model | Transformer (K), Transformer 2 (M), Transformer 2 (L), NVIDIA default | Transformer (K) | Transformer (K) | `dlss_model` | Which of NVIDIA's DLSS networks draws the picture. | Shown only where DLSS runs, so it is hidden with `RX_VK_DLSS=0`. |
 | Render resolution | Auto (dynamic), or a share of the output, shown as "N% (WxH)". The steps depend on the Upscaler: Game's own offers Auto, 100, 75, 67 and 50%. Off also offers 33%. | Auto (dynamic) | 100% | `resolution` | The share of the output that the 3D is drawn at. Auto lets the game lower it when the GPU is busy. A fixed share keeps a steady size, where lower is faster and softer. | Fixed percentages are pinned at 100% by `HOS_RES_SCALE=1.0`; the FSR 4 profile leaves them to this row. |
+| PSSR scale | 33, 42, 50, 58, 67% | 50% | 50% | `pssr_scale` | Only on a PS5 Pro, in the 4K Picture modes: the share of the picture that the 3D is drawn at before PSSR fills in the rest. Another number in the file (35, 40, 45, 52 and 60 of a test build) becomes the nearest of these. | In place of Render resolution; applies at once. |
 | Sharpness | 0–100%, step 10 | 0% | 15% | `sharpness` | Sharpens the picture as it goes to the display, with any filter. Too much shows halos around edges. | With Window scaling filter FSR1, this value is passed to the FSR1 pass as its sharpening strength. [vk_framegen.cpp](../gpu/vk/vk_framegen.cpp) The profiles' 15 falls between the row's 10% steps. |
 
 ### Frame generation and latency

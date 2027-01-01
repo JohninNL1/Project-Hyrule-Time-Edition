@@ -112,7 +112,7 @@ func fakeDocker(folder string, args []string) int {
 		}
 		if script == "title.sh" {
 			fmt.Println("[=====     ]  50% 5/10 host/hos_main.c (3 s; 0m03s so far)")
-			fakeTitle(filepath.Join(mounted(args, "/out"), titleID), strings.Contains(call, "PS5_QSSR=1") && !exists(filepath.Join(folder, "another module")))
+			fakeTitle(filepath.Join(mounted(args, "/out"), titleID), strings.Contains(call, "PS5_QSSR_PRX=/game/qssr.prx") && !exists(filepath.Join(folder, "another module")))
 		}
 	}
 	return 0
@@ -240,7 +240,7 @@ func TestWholeBuild(t *testing.T) {
 	if got := strings.Join(order, " "); got != "check-game.sh check-shaders.py deps.sh title.sh" {
 		t.Fatal(got)
 	}
-	if len(x.calls("pull --platform linux/amd64 johninnl/amdllpc:latest")) != 1 || len(x.calls("QSSR")) != 0 {
+	if len(x.calls("PS5_QSSR=1")) != 1 || len(x.calls("PS5_QSSR_PRX")) != 0 || len(x.calls("pull --platform linux/amd64 johninnl/amdllpc:latest")) != 1 {
 		t.Fatal("not the calls that were expected")
 	}
 	guide, err := os.ReadFile(filepath.Join(x.b.out, "HOW TO INSTALL.txt"))
@@ -474,7 +474,7 @@ func TestBuildWithQSSR(t *testing.T) {
 			t.Fatal("the build was not given the module")
 		}
 		guide, _ := os.ReadFile(filepath.Join(x.b.out, "HOW TO INSTALL.txt"))
-		if strings.Contains(string(guide), "the PS5's own QSSR.") != used {
+		if strings.Contains(string(guide), "Base/Slim with QSSR") != used {
 			t.Fatalf("used %v, and the guide says: %s", used, guide)
 		}
 	}

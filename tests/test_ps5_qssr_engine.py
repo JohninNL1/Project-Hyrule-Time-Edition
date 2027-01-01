@@ -98,6 +98,10 @@ int32_t qssrExportImage(VkPhysicalDevice, VkDevice, const QssrExportImage* s, Qs
     return export_rc;
 }
 extern "C" uint64_t hos_ps5_direct_room(void) { return room; }
+extern "C" int hos_ps5_console_model(void) {
+    const char* m = getenv("T_MODEL");
+    return m && !strcmp(m, "pro") ? 2 : m && !strcmp(m, "unknown") ? 0 : 1;
+}
 static VKAPI_ATTR void VKAPI_CALL update(VkCommandBuffer c, VkBuffer b, VkDeviceSize at, VkDeviceSize n, const void* data) {
     CHECK(c == (VkCommandBuffer)7 && b == (VkBuffer)8 && at == 0 && n < 1024 && n % 4 == 0);
     if (hook && marked == 0x55000) taken_words += n / 4;
@@ -168,6 +172,12 @@ int main() {
     }
     if (mode == "absent") {
         CHECK(!qssr_here() && !qssr_draws() && !qssr_draws() && said.find("not in this title") != std::string::npos && said.find('\n') == said.size() - 1);
+        return puts("OK"), 0;
+    }
+    if (mode == "pro") {      // (PS5 Pro: system PSSR, module and RX_VK_QSSR ignored)
+        CHECK(qssr_here() && qssr_draws() && qssr_wants_descriptor_buffer() && alive.empty() && !stubs);
+        const TemporalEngine& pe = *qssr_engine();
+        CHECK(!strcmp(pe.short_name, "PSSR") && !strcmp(pe.name, "PS5 Pro PSSR") && pe.hdr && pe.hdr() && pe.retry && pe.plain_images);
         return puts("OK"), 0;
     }
     CHECK(qssr_draws());
@@ -331,6 +341,7 @@ def main():
             assert r.stdout.strip() == "OK", (mode, asked, env, r.returncode, r.stdout[-600:])
 
         run("absent")
+        run("pro", "0", T_MODEL="pro")
         module.parent.mkdir(parents=True)
         module.write_bytes(b"\x7fELF" + bytes(96))
         for value in ("0", "off"):
@@ -381,7 +392,7 @@ def main():
     submit = host[host.index("int32_t __wrap_sceAgcDriverSubmitDcb(void *description) {"):]
     assert "extern void qssrStreamSubmitting(const void *description) __attribute__((weak));" in host
     assert submit.index("if (qssrStreamSubmitting) qssrStreamSubmitting(description);") < submit.index("__real_sceAgcDriverSubmitDcb")
-    assert users == ["between.h", "picture_mode.c", "ps5_picture_mode.h", "ps5_vr_picture.h", "qssr_stream.cpp", "qssr_stream.h", "qssr_vulkan_export.cpp", "qssr_vulkan_export.h", "vk_main.cpp", "vk_menu.cpp", "vk_qssr_loader.h",
+    assert users == ["between.h", "picture_mode.c", "ps5_console_policy.h", "ps5_picture_mode.h", "pssr_stream.h", "pssr_vulkan_bridge.cpp", "pssr_vulkan_bridge.h", "qssr_stream.cpp", "qssr_stream.h", "qssr_vulkan_export.cpp", "qssr_vulkan_export.h", "session.cpp", "vk_main.cpp", "vk_menu.cpp", "vk_qssr_loader.h",
                      "vk_qssr_ps5.cpp", "vk_qssr_ps5.h", "vk_temporal.cpp", "vk_temporal.h", "win32_ps5.c"], users
     print("PASS: QSSR draws where its module is, in the frame's own command buffer, and steps aside for FSR 4 when anything is wrong")
 

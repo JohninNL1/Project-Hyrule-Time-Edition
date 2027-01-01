@@ -105,7 +105,7 @@ def bridge(assets, a_bridge):
         with_it, link = jobs("1")
         old, new = ({j[1]: j for j in x} for x in (plain, with_it))
         added = {Path(new[o][0]).name: new[o] for o in new.keys() - old.keys()}
-        assert sorted(added) == ["qssr_stream.cpp", "qssr_vulkan_export.cpp", "vk_qssr_ps5.cpp"] and not old.keys() - new.keys(), sorted(added)
+        assert sorted(added) == ["pssr_vulkan_bridge.cpp", "qssr_stream.cpp", "qssr_vulkan_export.cpp", "vk_qssr_ps5.cpp"] and not old.keys() - new.keys(), sorted(added)
         for name, job in added.items():
             flags = " ".join(job[2])
             assert "-DHOOKSHOT_QSSR" in flags and "-I" + (a_bridge or str(source)) in job[2]

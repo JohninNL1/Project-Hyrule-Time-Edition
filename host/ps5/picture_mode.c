@@ -6,6 +6,7 @@
 #include "../hos.h"
 #include "../hos_paths.h"
 #include "../options_path.h"
+#include "../ps5_console_policy.h"
 #include "../ps5_picture_mode.h"
 #include "../ps5_vr_picture.h"
 
@@ -21,7 +22,13 @@ static int saved_number(const char *path, const char *key, int n) {   /* (key's 
 }
 static int saved_in(const char *path) { return saved_number(path, "picture_mode=", HOS_PICTURE_N); }
 static void put(const char *name, const char *value) { setenv(name, value, 1); }
+int hos_ps5_console_model(void);
 static int qssr_in_title(void) {   /* (as gpu/vk/vk_qssr_ps5.cpp qssr_here, which there is no renderer to ask yet) */
+    const int model = hos_ps5_console_model();
+    if (model == HOS_CONSOLE_MODEL_PRO)   /* (system PSSR; the QSSR module and its switches are ignored) */
+        return 1;
+    if (model != HOS_CONSOLE_MODEL_BASE)  /* (unknown console: no native upscaler route) */
+        return 0;
     const char *e = getenv("RX_VK_QSSR");
     if (e && *e && !atoi(e)) return 0;
     char path[MAX_PATH + 32];

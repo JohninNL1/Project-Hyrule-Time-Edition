@@ -46,6 +46,7 @@
 #include "../../host/pad_chord.h"   // (the buttons that open the menu)
 #include "../../host/ps5_picture_mode.h"   // (the Picture mode row)
 #include "../../host/ps5_vr_picture.h"     // (the VR picture row)
+#include "../../host/ps5_console_policy.h" // (the console's model, and the PSSR scale row's steps)
 #ifdef HYRULE_HEADSET
 #include "../headset/present.h"
 #endif
@@ -1485,11 +1486,45 @@ const char* hn_vr_picture(int v, int variant) {
     const bool waits = variant >= 0 ? variant >= HOS_VR_PICTURE_N : whole_height() && hos_vr_pictures[i].height != whole_height();
     return waits ? later[i].c_str() : hos_vr_pictures[i].hint;
 }
+#ifdef __PROSPERO__
+extern "C" int hos_ps5_console_model(void);
+#endif
+/// PS5 Pro: system PSSR exclusively; the QSSR module and QSSR settings are ignored. PC builds are never Pro.
+static bool console_pro() {
+#ifdef __PROSPERO__
+    return hos_ps5_console_model() == HOS_CONSOLE_MODEL_PRO;
+#else
+    return false;
+#endif
+}
+/// (hyrule) The PSSR scale row (host/ps5_console_policy.h): on a PS5 Pro in the three 4K Picture modes, in place of the Render resolution. Every other mode,
+/// and the VR picture, is drawn at its own size there too. Not in Options, as vr_view
+int pssr_scale = HOS_PSSR_SCALE_DEFAULT;
+bool pssr_scales() {
+    return console_pro() && picture_mode_run() >= 0 && !strcmp(hos_picture_modes[picture_mode_run()].output, "3840x2160");
+}
+/// A step of it as a Render resolution value (only asked with a Picture mode)
+int pssr_value(int percent) {
+    return mode_share(hos_picture_modes[std::max(picture_mode_run(), 0)], share_of(hos_pssr_scale_for_saved(percent), 100));
+}
+/// The step, and the size it is drawn at
+const char* tx_pssr_scale(int v) {
+    static char b[32];
+    uint32_t w, h;
+    game_size(ur::percent(pssr_value(v)) / 100.0f, w, h);
+    snprintf(b, sizeof b, "%d%% (%ux%u)", hos_pssr_scale_for_saved(v), w, h);
+    return b;
+}
+const char* hn_pssr_scale(int v, int variant) {
+    return variant > 0 ? nullptr : ps5_menu::render_hint(pssr_value(v), pssr_value(HOS_PSSR_SCALE_DEFAULT));
+}
 int render_shares[HOS_PICTURE_N] = {};   // (each mode's Render resolution where the player chose another than its own, ps5_menu_rows.h kRender; 0: its own)
-/// The Render resolution in force, an upscaler_rows.h kPercent value: with a Picture mode the row's as it stands (every twelfth, the whole picture too,
-/// from which a dynamic resolution can still go down), else the nearest one the Upscaler has
+/// The Render resolution in force, an upscaler_rows.h kPercent value: the VR picture's while the headset is worn, the PSSR scale's where that row is, with a
+/// Picture mode the row's as it stands (every twelfth, the whole picture too, from which a dynamic resolution can still go down), else the nearest one the
+/// Upscaler has
 int render_value() {
     if (vr_worn()) return vr_share();
+    if (pssr_scales()) return pssr_value(pssr_scale);
     return picture_mode_run() >= 0 ? opts.resolution : ur::snap_render(upscaler(), opts.resolution);
 }
 const char* tx_picture_mode(int v) { return hos_picture_modes[std::clamp(v, 0, HOS_PICTURE_N - 1)].name; }
@@ -1552,6 +1587,9 @@ Row rows[] = {
      "Which of NVIDIA's DLSS networks draws the picture.", hn_dlss_model, false, true},
     {TAB_GRAPHICS, "Render resolution", &opts.resolution, 0, ur::kValues - 1, 1, tx_resolution,
      "The share of the output the 3D is drawn at; the Upscaler fills in the rest.", hn_resolution},
+    {TAB_GRAPHICS, "PSSR scale", &pssr_scale, hos_pssr_scales[0], hos_pssr_scales[HOS_PSSR_SCALE_N - 1], 1, tx_pssr_scale,
+     "How large the game draws its world before the PS5 Pro's own upscaler, PSSR, makes it 4K. The same for the three 4K modes. Applies at once. "
+     "PS5 Pro support is experimental.", hn_pssr_scale, false, true},
     {TAB_GRAPHICS, "Sharpness", &opts.sharpness, 0, 100, 10, tx_percent,
      "Sharpens the picture as it goes to the window, with any filter. Too much shows halos around edges.", hn_sharpness},
     {TAB_GRAPHICS, "Frame generation and latency", nullptr, 0, 0, 0, nullptr, nullptr, nullptr, false, true, -1, true},
@@ -2155,12 +2193,15 @@ void ps5_rows_find() {
     if (picture_run >= 0 && !qssr_here())
         for (Row& r : rows) if (r.value == &opts.picture_mode) r.hi = HOS_PICTURE_4K30;   // (host/ps5_picture_mode.h)
     for (int k = 0; k < kRows; k++)
-        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value);
+        ps5_hidden[k] = ps5_rows_only() && rows[k].tab != TAB_PAGE && rows[k].tab != TAB_FPS_DEV && !ps5_shown(rows[k].name) && !vr_row(rows[k].value) &&
+                        rows[k].value != &pssr_scale;
 }
 bool ps5_row(int i) { return !ps5_hidden[i]; }
 bool row_shown(int i) {
     const int* v = rows[i].value;
-    return ps5_row(i) && ((v != &opts.picture_mode && v != &opts.lighter_shadows && v != &opts.shorter_distance) || picture_mode_run() >= 0) && (!vr_row(v) || headset_title()) &&
+    return ps5_row(i) && ((v != &opts.picture_mode && v != &opts.lighter_shadows && v != &opts.shorter_distance) || picture_mode_run() >= 0) &&
+           (v != &opts.resolution || !pssr_scales()) && (v != &pssr_scale || pssr_scales()) &&
+           (!vr_row(v) || headset_title()) &&
            ((rows[i].cheat < 0 && v != &opts.damage_taken) || cheats_on()) && (v != &opts.reflex || reflex_available()) &&
            (v != &opts.antilag || antilag_available()) && (v != &opts.intel_compiles || intel_compiler_row()) &&
            (v != &opts.intel_quick || intel_compiler_row()) &&
@@ -3005,6 +3046,8 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
         v = step_output_choice(*r.value, dir);
         if (v == *r.value) return;
     }
+    if (r.value == &pssr_scale)   // (its five steps, around)
+        v = hos_pssr_scale_at((hos_pssr_scale_index(*r.value) + (dir > 0 ? 1 : HOS_PSSR_SCALE_N - 1)) % HOS_PSSR_SCALE_N);
     if (stops_at_ends(r)) v = std::min(std::max(v, r.lo), r.hi);   // (a scale: it stops at its ends)
     if (r.value == &opts.pad_layout) {
         if (v > 2) v = dir > 0 ? 0 : 2;
@@ -3033,9 +3076,9 @@ void set_row(Row& r, int v, int dir, bool keep = true) {
     if (r.value == &opts.mic && can_mic()) mic_chosen();   // (hyrule)
     if (r.value == &output_pick) output_chosen();
     // (hyrule: the samplers made again, at once: their anisotropy, and the upscalers' LOD bias, vk_draw.cpp upscale_lod_bias)
-    if (r.value == &opts.anisotropy || r.value == &opts.dlss || r.value == &opts.resolution || r.value == &opts.preset)
+    if (r.value == &opts.anisotropy || r.value == &opts.dlss || r.value == &opts.resolution || r.value == &pssr_scale || r.value == &opts.preset)
         samplers_changed();
-    if (r.value == &opts.dlss || r.value == &opts.resolution || r.value == &opts.dlss_model)
+    if (r.value == &opts.dlss || r.value == &opts.resolution || r.value == &pssr_scale || r.value == &opts.dlss_model)
         temporal_reset_failure();
     if (r.value == &opts.descriptor_reuse || r.value == &opts.sampler_cache)   // (hyrule: in play, vk_draw.cpp)
         menu_debug_rows(opts.descriptor_reuse, opts.sampler_cache);
@@ -5221,7 +5264,9 @@ void menu_init() {
             for (Row& r : rows) {
                 if (!r.value || r.value == &opts.game_lang || strcmp(line, ini_key(r))) continue;
                 const int v = atoi(eq + 1);
-                *r.value = r.value == &opts.output_res ? parse_output(eq + 1) : std::min(std::max(v, r.lo), r.hi);
+                *r.value = r.value == &opts.output_res ? parse_output(eq + 1)
+                         : r.value == &pssr_scale ? hos_pssr_scale_for_saved(v)
+                                                       : std::min(std::max(v, r.lo), r.hi);
             }
             if (!strncmp(line, "toggle_", 7))
                 for (int i = 0; i < HOS_SW_N; i++)

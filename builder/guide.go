@@ -9,9 +9,9 @@ var newline = map[bool]string{true: "\r\n", false: "\n"}[runtime.GOOS == "window
 
 // guideText is what to do with the finished title; it is printed at the end and written beside the title.
 func guideText(place string, qssr bool) string {
-	picture := `   Without the PS5's own upscaler in the title, 4K at 30 is the top mode, scaled up by FSR 4.`
+	picture := `   Without the PS5's own upscaler (QSSR) in the title, 4K at 30 is the top mode, scaled up by FSR 4, and VR stays off.`
 	if qssr {
-		picture = `   It starts at 4K 60: 40 drawn frames a second, made up to 60, scaled up by the PS5's own QSSR.`
+		picture = `   Base/Slim with QSSR: it starts at 4K 60: 40 drawn frames a second, made up to 60, scaled up by the PS5's own upscaler.`
 	}
 	return `==============================================================================
  YOUR TITLE IS READY. THREE STEPS TO PLAY IT ON YOUR PS5
@@ -47,6 +47,7 @@ func guideText(place string, qssr bool) string {
    From the home screen, or from your homebrew launcher. The shaders are ready, so it starts at once.
    Settings: press L1 + R1 and the touchpad together, in the game. "Picture mode" chooses the resolution and the frame rate.
 ` + picture + `
+   On a PS5 Pro the title uses the Pro's own upscaler (PSSR). That is experimental and not tested on a console.
    With a PS VR2: put the headset on while you play, and take it off to go on with the TV. It is the same title. This part is new.
 
  Good to know

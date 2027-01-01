@@ -19,7 +19,9 @@ A picture smaller than the display is enlarged to it with a plain Catmull-Rom fi
 
 The game reads its picture size once, at the start. So a new mode applies when the game is started again, and the menu offers to close it. The host reads the saved mode before the renderer starts and sets that mode's switches ([the table](../host/ps5_picture_mode.h), [the start](../host/ps5/picture_mode.c)); a line for one of those switches in `hyrule_env.txt` is not used. All modes share one prepared shader package.
 
-In a [build with QSSR](building.md#qssr-the-consoles-own-upscaler-for-testing), the console's own upscaler takes the place of AMD FSR 4 in every mode. Tried on a console at 4K and 30: a steady 30, with 5.5 ms less GPU time a frame than FSR 4 from the same spot. That is what makes 4K at 60 worth a mode. A title without QSSR does not offer it and starts in 4K at 30.
+In a [build with QSSR](building.md#qssr-and-pssr-the-consoles-own-upscaler), the console's own upscaler takes the place of AMD FSR 4 in every mode. Tried on a base console at 4K and 30: a steady 30, with 5.5 ms less GPU time a frame than FSR 4 from the same spot. That is what makes 4K at 60 worth a mode. A title without QSSR does not offer it and starts in 4K at 30.
+
+**PS5 Pro (experimental, not tested on a console).** The title uses the Pro's own PSSR in place of QSSR, needs no module for it and ignores one that is there. Every mode starts at the size in the table. In the three 4K modes the **PSSR scale** row takes the place of Render resolution: 33, 42, 50 (the default), 58 or 67% of the picture's width and height, the sizes that the game draws exactly.
 
 "Native" (1440p at 30) means that the game draws every pixel of the picture. AMD FSR 4 then only smooths edges. The automatic step down (`RX_VK_DRS=1`) goes a twelfth of the width at a time, to two thirds at the least, and up again when there is room. Each step can cost a short hitch.
 

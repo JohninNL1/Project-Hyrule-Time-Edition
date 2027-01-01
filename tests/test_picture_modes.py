@@ -79,6 +79,7 @@ def main():
         # (host headers the console has: stand-ins, so that the real picture_mode.c is what runs)
         (d/'inc').mkdir(); (d/'inc/windows.h').write_text('#pragma once\ntypedef unsigned DWORD;\n#define MAX_PATH 260\n')
         text=START.replace('#include "host/ps5/picture_mode.c"',re.sub(r'#include "\.\./(hos|hos_paths|options_path)\.h"\n','',(ROOT/'host/ps5/picture_mode.c').read_text())
+            .replace('#include "../ps5_console_policy.h"\n','#include "host/ps5_console_policy.h"\nstatic int test_model(void) { const char *e = getenv("TEST_MODEL"); return !e || !*e || !strcmp(e, "base") ? 1 : !strcmp(e, "pro") ? 2 : 0; }\nint hos_ps5_console_model(void) { return test_model(); }\n')
             .replace('#include "../ps5_vr_picture.h"\n','#include "host/ps5_vr_picture.h"\nstatic int test_usb(void) { const char *e = getenv("TEST_USB"); return e ? atoi(e) : 0; }\nstatic int (*volatile hos_headset_connected)(void) = test_usb;\n')
             .replace('extern int hos_headset_connected(void) __attribute__((weak));\n','')
             .replace('#include "../ps5_picture_mode.h"','#include "host/ps5_picture_mode.h"\nvoid hos_options_choose(int, char **); const char *hos_options_file(void); void test_log(const char *, ...);\n#define hos_log test_log\n'
@@ -96,6 +97,17 @@ def main():
                 env={k:v for k,v in os.environ.items() if k!='RX_VK_QSSR'}
                 out=subprocess.run([d/'s',saved,own],check=True,capture_output=True,text=True,cwd=w,env=dict(env,RX_VK_QSSR='0') if off else env).stdout.split('\n')
                 assert out[0]==out[1]==want,(saved,own,qssr,off,out)
+        # PS5 Pro uses system PSSR without the QSSR module and ignores RX_VK_QSSR; an unknown console has no native route
+        for model,off,saved,want in (('pro',0,'-','5 3840x2160'),('pro',1,'-','5 3840x2160'),('pro',0,'picture_mode=4\n','4 3840x2160')):
+            with tempfile.TemporaryDirectory() as w:
+                env=dict({k:v for k,v in os.environ.items() if k!='RX_VK_QSSR'},TEST_MODEL=model)
+                if off: env['RX_VK_QSSR']='0'
+                out=subprocess.run([d/'s',saved,'-'],check=True,capture_output=True,text=True,cwd=w,env=env).stdout.split('\n')
+                assert out[0]==out[1]==want,(model,off,saved,out)
+        with tempfile.TemporaryDirectory() as w:
+            env=dict({k:v for k,v in os.environ.items() if k!='RX_VK_QSSR'},TEST_MODEL='unknown')
+            out=subprocess.run([d/'s','picture_mode=4\n','-'],check=True,capture_output=True,text=True,cwd=w,env=env).stdout.split('\n')
+            assert out[0]==out[1]=='3 3840x2160',out
         # the VR picture: its size is the game's whole picture when a headset is connected at the start (or that cannot be known and it was chosen); the TV's else
         for saved,usb,want in (('-','1','5 3840x2160'),('vr_picture=0\n','1','5 2560x1440'),('vr_picture=1\n','1','5 2560x1440'),('vr_picture=2\n','1','5 3840x2160'),
                                ('picture_mode=0\nvr_picture=3\n','1','0 3840x2160'),('vr_picture=0\n','0','5 3840x2160'),('vr_picture=1\n','-1','5 2560x1440'),
@@ -154,6 +166,11 @@ def main():
     # the graphics page is these four and nothing else (the user, 2026-12-30)
     graphics=re.findall(r'\{TAB_GRAPHICS, "([^"]+)"',table)
     assert [r for r in graphics if r in shown]==shown[:4]==['Picture mode','Render resolution','Lighter shadows','Shorter draw distance'],[r for r in graphics if r in shown]
+    # on a PS5 Pro the 4K modes have the PSSR scale in place of the Render resolution: a row let through beside that list, which the prepared shaders are bound to
+    assert graphics.index('PSSR scale')==graphics.index('Render resolution')+1 and 'PSSR scale' not in shown
+    assert 'rows[k].value != &pssr_scale' in menu[menu.index('void ps5_rows_find() {'):][:900]
+    show=menu[menu.index('bool row_shown(int i) {'):]; show=show[:show.index('\n}')]
+    assert '(v != &opts.resolution || !pssr_scales()) && (v != &pssr_scale || pssr_scales())' in show
     assert 'Upscaled by' not in rows+shown and 'upscaled_by' not in menu+(ROOT/'gpu/vk/vk_menu.h').read_text()+(ROOT/'gpu/vk/vk_qssr_ps5.cpp').read_text()
     # 60 at 4K only where the console's upscaler is: the row ends before it elsewhere
     find=menu[menu.index('void ps5_rows_find() {'):]; find=find[:find.index('\n}')]
@@ -167,7 +184,7 @@ def main():
     assert say.index('if (picture_mode_run() >= 0)')<say.index('ur::full_scale') if 'ur::full_scale' in say else say.index('if (picture_mode_run() >= 0)')<say.index('DLAA')
     # the size is the row's, whole twelfths and all of them, for every mode; each mode keeps its own, and starts on the header's
     assert 'ps5_row(i) &&' in menu and 'picture_native' not in menu
-    assert re.search(r'int render_value\(\) \{\s*if \(vr_worn\(\)\) return vr_share\(\);\s*return picture_mode_run\(\) >= 0 \? opts\.resolution : ur::snap_render\(upscaler\(\), opts\.resolution\);',menu)
+    assert re.search(r'int render_value\(\) \{\s*if \(vr_worn\(\)\) return vr_share\(\);\s*if \(pssr_scales\(\)\) return pssr_value\(pssr_scale\);\s*return picture_mode_run\(\) >= 0 \? opts\.resolution : ur::snap_render\(upscaler\(\), opts\.resolution\);',menu)
     for name in ('int resolution_scale() {','int resolution_ceiling() {'):
         body=menu[menu.index(name):]; assert 'ur::percent(render_value())' in body[:body.index('\n}')],name
     assert re.search(r'env_override\(&opts\.resolution, mode_share\(m, render_shares\[picture_mode_run\(\)\] \? render_shares\[picture_mode_run\(\)\] : m\.share\)\)',menu)

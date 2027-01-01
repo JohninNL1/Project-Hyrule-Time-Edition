@@ -63,11 +63,13 @@ HAS_MIHAWKGEN = FRAMEGEN == "mihawkgen" and all(os.path.exists(f) for f in MIHAW
 LOSSLESS = os.path.join(ROOT, "gpu", "third_party", "lsfg-vk")
 HAS_LOSSLESS = FRAMEGEN == "lossless"
 # The console's own upscaler as an engine of the frame chain (gpu/vk/vk_qssr_ps5.cpp), in place of FSR 4: PS5_QSSR=1
-# compiles it in, around the shared bridge's unchanged source; not set, every compile and the link are as without it. PS5_QSSR_PRX=FILE puts the module
-# itself in the title folder (ps5/qssr_assets.py)
+# compiles it in, around the shared bridge's unchanged source for Base QSSR and the system libScePsml MFSR2 bridge for
+# PS5 Pro PSSR; not set, every compile and the link are as without it. PS5_QSSR_PRX=FILE puts the Base QSSR module itself in
+# the title folder (ps5/qssr_assets.py); PS5 Pro needs no module file.
 HAS_QSSR = os.environ.get("PS5_QSSR", "") not in ("", "0", "off", "no", "false")
 QSSR_BRIDGE = os.environ.get("PS5_QSSR_BRIDGE") or os.path.join(ROOT, "third_party", "qssr")
 QSSR_ONLY = ("vk_qssr_ps5.cpp", "qssr_stream.cpp", "qssr_vulkan_export.cpp")
+PSSR = os.path.join(ROOT, "gpu", "pssr")
 LOSSLESS_SOURCES = sorted(os.path.join(LOSSLESS, n) for n in os.listdir(LOSSLESS)
                           if n.startswith("lsfg_") and n.endswith(".cpp")) if HAS_LOSSLESS else []
 
@@ -273,6 +275,10 @@ def jobs_for(rt64, gen_dir):
     imgui = os.path.join(ROOT, "third_party", "imgui")
     HEADSET_USERS = ("vk_replay.cpp", "vk_draw.cpp", "vk_dlss.cpp", "vk_menu.cpp")   # (what hands the PS VR2 its pictures: gpu/headset/present.h)
     headset_headers = tree_digest(os.path.join(ROOT, "gpu", "headset"))
+    PSSR_USERS = ("vk_qssr_ps5.cpp", "vk_menu.cpp")   # (the PS5 Pro's upscaler, gpu/pssr, and which console this is)
+    pssr_headers = tree_digest(PSSR)
+    with open(os.path.join(ROOT, "host", "ps5_console_policy.h"), "rb") as fh:
+        pssr_headers += hashlib.sha1(fh.read()).hexdigest()
     imgui_fl = ["-I" + imgui, "-I" + os.path.join(DEPS, "zstd", "include"), "-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES",
                 "-DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS", "-DIMGUI_DISABLE_WIN32_FUNCTIONS", "-DIMGUI_DISABLE_DEMO_WINDOWS",
                 "-DIMGUI_DISABLE_DEBUG_TOOLS"]
@@ -321,7 +327,8 @@ def jobs_for(rt64, gen_dir):
             (["-DHYRULE_HEADSET"] if os.path.basename(s) in HEADSET_USERS else [])
         out.append((s, os.path.join(OUT, "obj", "vk_" + rel + ".o"), fl,
                     lib_digest if lib else vk_digest + (imgui_digest if os.path.basename(s) in ("vk_imgui.cpp", "vk_menu.cpp") else "") +
-                    (headset_headers if os.path.basename(s) in HEADSET_USERS else "")))
+                    (headset_headers if os.path.basename(s) in HEADSET_USERS else "") +
+                    (pssr_headers if os.path.basename(s) in PSSR_USERS else "")))
     # the PS VR2 (gpu/headset; its link to the headset is third_party/psvr2)
     psvr2 = os.path.join(ROOT, "third_party", "psvr2")
     headset_digest = vk_digest + tree_digest(os.path.join(ROOT, "gpu", "headset"), psvr2)
@@ -343,10 +350,10 @@ def jobs_for(rt64, gen_dir):
             assets["verify_bridge"](QSSR_BRIDGE)
         except ValueError as error:
             sys.exit(str(error))
-        for name in QSSR_ONLY[1:]:
-            out.append((os.path.join(VK, name), os.path.join(OUT, "obj", "vk_" + name[:-4] + ".o"),
+        for src in [os.path.join(VK, name) for name in QSSR_ONLY[1:]] + [os.path.join(PSSR, "pssr_vulkan_bridge.cpp")]:
+            out.append((src, os.path.join(OUT, "obj", "vk_" + os.path.basename(src)[:-4] + ".o"),
                         vfl + ["-DHOOKSHOT_QSSR", "-include", in_tree(os.path.join(VK, "vk_qssr_loader.h")), "-I" + QSSR_BRIDGE],
-                        "".join(assets["BRIDGE_SHA256"].values()) + vk_digest))
+                        "".join(assets["BRIDGE_SHA256"].values()) + vk_digest + pssr_headers))
     if HAS_LOSSLESS:
         lfl = vfl + ["-DPS5_LOSSLESS_SOURCE", "-DVMA_STATIC_VULKAN_FUNCTIONS=0", "-DVMA_DYNAMIC_VULKAN_FUNCTIONS=1",
                      "-include", in_tree(os.path.join(VK, "vk_lossless_loader.h")), "-I" + LOSSLESS]
@@ -559,7 +566,7 @@ def main():
         env["PS5_LINK_EXTRA"] = (env.get("PS5_LINK_EXTRA", "") + " --no-dependent-libraries").strip()
     if HAS_QSSR:
         env["PS5_LINK_EXTRA"] = (env.get("PS5_LINK_EXTRA", "") + " " + qssr_link_flags()).strip()
-        print("ps5: QSSR is compiled in (PS5_QSSR: it upscales in place of AMD FSR 4 where its module is in the title)", flush=True)
+        print("ps5: native upscalers are compiled in (PS5_QSSR: Base QSSR module and PS5 Pro system PSSR, in place of AMD FSR 4)", flush=True)
     if vk_lto_mode() == "thin":
         # (2026-11-23, PS5_VK_LTO=thin) The link compiles the bitcode, so it must read it: the linker (prospero-lld runs the
         # ld.lld of the newest llvm-config it finds) may not be older than the clang that made it. Checked here, not left to a

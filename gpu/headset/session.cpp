@@ -32,6 +32,8 @@
 
 #ifdef __PROSPERO__
 extern "C" void hos_log(const char* fmt, ...);
+extern "C" int hos_ps5_native_vr_available(void) __attribute__((weak));   // (gpu/vk/vk_qssr_ps5.cpp, in a build with the native upscaler)
+extern "C" int hos_ps5_native_vr_ready(void) __attribute__((weak));
 #include <sys/sysctl.h>
 #endif
 extern "C" void ps5xr_log(const char* fmt, ...) {   // (third_party/psvr2/xr_log.h)
@@ -94,6 +96,23 @@ State& state() {
 bool world_wanted() {
     static const bool on = [] { const char* e = getenv("HOS_HEADSET_WORLD"); return !e || !*e || atoi(e) != 0; }();
     return on;
+}
+/// VR needs the model's native upscaler: QSSR on Base/Slim, system PSSR on PS5 Pro. Without it VR stays off and the TV
+/// keeps FSR 4. On a PC build this is always true; a console without the native upscaler compiled in has null weak symbols.
+bool upscaler_available() {
+#ifdef __PROSPERO__
+    return hos_ps5_native_vr_available && hos_ps5_native_vr_available();
+#else
+    return true;
+#endif
+}
+/// The headset thread may start only after the native upscaler has actually drawn a frame.
+bool upscaler_ready() {
+#ifdef __PROSPERO__
+    return hos_ps5_native_vr_ready && hos_ps5_native_vr_ready();
+#else
+    return true;
+#endif
 }
 bool testing() {
     static const bool on = [] { const char* e = getenv("HOS_HEADSET_TEST"); return e && atoi(e) != 0; }();
@@ -210,7 +229,7 @@ void show(State& s, uint64_t& serial) {
     int errors = 0, lost = 0;
     unsigned frames = 0, fresh = 0, black = 0;
     bool was_black = false;
-    while (!s.stop && !psvr2_exit_requested()) {
+    while (!s.stop && !psvr2_exit_requested() && upscaler_ready()) {
         const uint64_t frame = ++serial, t0 = psvr2_now_us();
         if (t0 - checked > 100000) {
             checked = t0;
@@ -286,6 +305,12 @@ void run(State& s) {
     uint64_t serial = 0;
     int was = -2, ready = 0, open = 0;
     while (!s.stop) {
+#ifdef __PROSPERO__
+        if (!upscaler_ready()) {
+            ps5xr_log("native upscaler unavailable: VR stays off, TV alone");
+            return;
+        }
+#endif
         if (!open) {   // (while it is open its own answers say whether it is still there)
             const int there = connected();
             if (there != was) ps5xr_log("%s", there > 0 ? "a PS VR2 is connected" : there ? "the USB devices cannot be read: the TV alone" : "no PS VR2 is connected");
@@ -370,7 +395,7 @@ void pretend(State& s) {
     unsigned fresh = 0, late = 0, shots = 0, step = 1;
     uint64_t shot_at = 240, said_at = 600;
     Pace pace;
-    while (!s.stop) {
+    while (!s.stop && upscaler_ready()) {
         const uint64_t frame = serial += step;
         if (kind == 3) {   // (half a minute each: on the table, worn, worn with the other view)
             static uint64_t was = 0;
@@ -430,7 +455,15 @@ bool enabled() {
 }
 void start() {
     State& s = state();
-    if (!enabled() || s.started.exchange(true)) return;
+    if (!enabled() || s.started.load(std::memory_order_relaxed)) return;
+    if (!upscaler_available()) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true, std::memory_order_relaxed))
+            ps5xr_log("VR disabled: the model's native upscaler (QSSR on Base, PSSR on Pro) is unavailable; TV alone");
+        return;
+    }
+    if (!upscaler_ready()) return;   // (first successful native-upscaled frame not yet drawn: try again next present)
+    if (s.started.exchange(true)) return;
     std::thread([&s] {
         { std::lock_guard g(s.lock); s.thread = std::this_thread::get_id(); }
         before_the_game();
@@ -574,8 +607,9 @@ extern "C" void hos_headset_look(float* x, float* y, int lock) {
 extern "C" void hos_headset_stop(void) { headset::stop(); }
 /// host/ps5/picture_mode.c, at the start: 1 one is connected (or a test has its own), 0 none, -1 not known. The headset library is not called
 extern "C" int hos_headset_connected(void) {
+    if (!headset::enabled() || !headset::upscaler_available()) return 0;
     const char* test = getenv("HOS_HEADSET_TEST");
-    return !headset::enabled() ? 0 : test && atoi(test) ? 1 : headset::connected();
+    return test && atoi(test) ? 1 : headset::connected();
 }
 /// host/ps5/platform.c pad_poll: both sticks pressed or not. A press puts the screen in front of the player again; held, it is the other view
 extern "C" void hos_headset_sticks(int both) {

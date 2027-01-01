@@ -50,6 +50,7 @@ Run individual scripts directly when changing one area. See each script for comp
 | Area | Command |
 | --- | --- |
 | PS5 display mode and guest windows | `python3 -I -B tests/test_ps5_display_mode.py` and `python3 -I -B tests/test_ps5_page_windows.py` |
+| PS5 Pro PSSR policy, bridge, packet stream and VR gate | `python3 -I -B tests/test_ps5_pssr.py` |
 | DualSense sample ABI and lifecycle | `python3 -I -B tests/test_ps5_motion.py` |
 | DualSense and sound features | `python3 -I -B tests/test_ps5_surround.py`, and the same with `test_ps5_haptics.py`, `test_ps5_pad_feel.py`, `test_ps5_pad_speaker.py` and `test_ps5_microphone.py` |
 | Motion filter and frozen-sensor rearm | `python3 -I -B tests/test_motion.py` and `python3 -I -B tests/test_gyro_rearm.py` |

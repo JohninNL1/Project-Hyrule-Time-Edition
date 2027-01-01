@@ -31,7 +31,8 @@ const usage = `Project Hyrule: Time Edition - builder
 GAME.nup is your own copy of Ocarina of Time for Nintendo Switch 2, version 1.1.1. You can also put it beside this
 program, or drag it into this window when it is asked for.
 
-  --qssr FILE    your own libScePsmlMfsr2b.prx, copied from your PS5: the console's own upscaler, for 4K at 60
+  --qssr FILE    your own libScePsmlMfsr2b.prx, copied from your PS5: 4K at 60 and the PS VR2 need it. A PS5 Pro does not use it
+                 (PS5 Pro support is experimental and not tested)
   --out DIR      where the title goes (otherwise: the folder "PS5 title" beside this program)
   --yes          ask nothing: accept what has to be installed, and Docker's terms
   --jobs N       how many files are compiled at once (otherwise chosen from the processor and the memory)

@@ -20,9 +20,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = r"""
 #include "qssr_stream.h"
+#include "pssr_stream.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <vector>
 #include <sys/mman.h>
 #ifdef MESA
@@ -30,6 +32,10 @@ PROGRAM = r"""
 #endif
 #define CHECK(x) ((x) ? void() : (std::printf("line %d: %s\n", __LINE__, #x), std::exit(1)))
 
+#ifdef FLUSHES
+static std::set<uintptr_t> flushed;   // (the cache lines written back to memory)
+extern "C" void test_flushed(uintptr_t line) { flushed.insert(line); }
+#endif
 // ---- the console: direct memory, a module with its functions at fixed places, no submit and no wait allowed
 static int maps, frees, dispatches, loads, unloads;
 static uint32_t odd_packet;
@@ -226,6 +232,20 @@ int main() {
     __wrap_ac_emit_cp_write_data(&cs, 0, 0, 0x1234500, 3, data, false);
     CHECK(written == 2 && cs.cdw == 13 && !std::memcmp(stream + 10, data, 12) && qs::taken() == 3);
 
+#ifdef FLUSHES
+    {   // PSSR's frame (PS5 Pro), made by the module in the block: its commands end as QSSR's do, and all of the block is in memory before the GPU reads the
+        // data that stays there. The processor's cache does not do that by itself
+        qs::Block p;
+        CHECK(qs::make_block(p));
+        constexpr uint32_t n = 0x800;
+        for (uint32_t i = 0; i < n; i++) p.words[i] = 0xffff1000;
+        flushed.clear();
+        CHECK(qs::append_scratch(p.words, qs::kBlockWords, n) == n + 5 && p.words[n] == 0xc0036300 && p.words[n + 4] == 4);
+        for (uintptr_t at = (uintptr_t)p.words & ~(uintptr_t)63; at < (uintptr_t)(p.words + n + 5); at += 64) CHECK(flushed.count(at));
+        CHECK(qs::append_scratch(p.words, n + 4, n) == 0);
+        qs::free_block(p);
+    }
+#endif
     const int before = frees;
     qs::free_block(a), qs::free_block(b);
     CHECK(frees == before + 2 && !a.words);   // (the place of the two registers stays)
@@ -252,21 +272,28 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         source = Path(t) / "t.cpp"
         source.write_text(PROGRAM)
-        includes = ["-I" + str(ROOT / "gpu/vk"), "-I" + a.bridge] + (["-I" + a.vulkan] if a.vulkan else [])
+        # (the second time around a copy of the bridge that also tells which cache lines it writes back)
+        told = Path(t) / "bridge"
+        shutil.copytree(a.bridge, told)
+        text, line = (told / "qssr_vulkan_bridge.cpp").read_text(), 'asm volatile("clflush (%0)" ::"r"(at) : "memory");'
+        assert text.count(line) == 1
+        (told / "qssr_vulkan_bridge.cpp").write_text('#include <stdint.h>\nextern "C" void test_flushed(uintptr_t line);\n' + text.replace(line, line + " test_flushed(at);"))
+        includes = ["-I" + str(ROOT / "gpu/vk"), "-I" + str(ROOT / "gpu/pssr")] + (["-I" + a.vulkan] if a.vulkan else [])
         common = Path(a.mesa) / "src/amd/common"
         if (common / "ac_cmdbuf_base.h").is_file():
             includes += ["-DMESA", "-I" + str(common)]
         # (the bridge's image and smoke functions call Vulkan too: nothing here does, so what they need may stay unresolved)
-        run = subprocess.run([a.cxx, "-std=c++20", "-DHOOKSHOT_QSSR", "-O1", "-Wall", "-Wextra", "-Wno-missing-field-initializers", "-ffunction-sections", "-Wl,--gc-sections",
-                              "-Wl,--unresolved-symbols=ignore-all", "-no-pie", *includes, str(source), str(ROOT / "gpu/vk/qssr_stream.cpp"), "-o",
-                              t + "/t"], capture_output=True, text=True)
-        if run.returncode:
-            print(run.stderr[-4000:])
-            return 1
-        out = subprocess.run([t + "/t"], capture_output=True, text=True, timeout=60)
-        print(out.stdout.strip() or out.returncode)
-        if out.stdout.strip() != "OK":
-            return 1
+        for more in (["-I" + a.bridge], ["-I" + str(told), "-DFLUSHES"]):
+            run = subprocess.run([a.cxx, "-std=c++20", "-DHOOKSHOT_QSSR", "-O1", "-Wall", "-Wextra", "-Wno-missing-field-initializers", "-ffunction-sections", "-Wl,--gc-sections",
+                                  "-Wl,--unresolved-symbols=ignore-all", "-no-pie", *includes, *more, str(source), str(ROOT / "gpu/vk/qssr_stream.cpp"), "-o",
+                                  t + "/t"], capture_output=True, text=True)
+            if run.returncode:
+                print(run.stderr[-4000:])
+                return 1
+            out = subprocess.run([t + "/t"], capture_output=True, text=True, timeout=60)
+            print(out.stdout.strip() or out.returncode)
+            if out.stdout.strip() != "OK":
+                return 1
     text = (ROOT / "gpu/vk/qssr_stream.cpp").read_text()
     assert re.search(r'#include "qssr_vulkan_bridge\.cpp"', text), "it must run the shared bridge's own source"
     # the exporter is the probe's, unchanged under its two lines (and the .cpp's guard), where the probe's source is at hand

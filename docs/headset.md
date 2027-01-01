@@ -10,9 +10,11 @@ again; the game does not stop for either. The controller stays the DualSense. Fo
 the game's camera, wherever you look; the right stick turns that camera, and you with it. The hearts, the items and the map hang on a panel in front of you, which follows your head slowly. Press both
 sticks (L3 + R3) to make where you look now straight ahead; hold them for most of a second to change between third and first person.
 
+It needs the console's own upscaler: QSSR, with its module in the title. Without it VR stays off and the TV goes on with FSR 4. The headset's part starts after the first frame that the upscaler has made. On a PS5 Pro that is the Pro's own PSSR, which is experimental and not tested on a console.
+
 **VR picture** (Gameplay tab) is how the picture for the headset is made, in force while you wear it:
 
-| Choice | Drawn at | QSSR to | The game | Made pictures |
+| Choice | Drawn at | Scaled up to | The game | Made pictures |
 | --- | --- | --- | --- | --- |
 | 720p > 1440p framegen | 1280x720 | 2560x1440 | 40 a second | up to 60 |
 | 720p > 1440p 60 fps | 1280x720 | 2560x1440 | up to 60 | none |

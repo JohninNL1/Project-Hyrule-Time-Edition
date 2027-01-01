@@ -56,6 +56,12 @@ const char *hos_ps5_exe(void);
    package when /app0 is read-only. HOS_PS5_DATA overrides it; no trailing slash. */
 const char *hos_ps5_data_dir(void);
 
+/* The console's model from its direct-memory budget (or HOS_PS5_MODEL=base|pro).
+   Returns HOS_CONSOLE_MODEL_* from host/ps5_console_policy.h. */
+int hos_ps5_console_model(void);
+int hos_ps5_is_base(void);
+int hos_ps5_is_pro(void);
+
 /* The process ends through the shell (sceSystemServiceLoadExec "exit"): _exit is a crash report on the console */
 __attribute__((noreturn)) void hos_ps5_exit(int code);
 #ifdef __cplusplus

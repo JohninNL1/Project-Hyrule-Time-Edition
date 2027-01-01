@@ -30,6 +30,7 @@
 
 #include "game_folder.h"
 #include "win32_ps5.h"
+#include "../ps5_console_policy.h"
 #include "zero_first.h"
 
 #undef dlopen
@@ -975,19 +976,27 @@ static double now_ms(void) {
    processor in turn (CPUID 0x8000001e: the core; 0x8000001d, cache 3: how many share it). */
 #include <cpuid.h>
 
-/* (base PS5) The console's model, by the direct memory the title is given: what PS5_Mesa's gpu-broker tells its clients
-   (0ccdad5, "from the application's direct pool"). A base console gave this title 12,016 MiB, the Pro ~13.2 GB.
-   HOS_PS5_MODEL=base or pro says it instead (a test). 1: base, 0: Pro. */
-int hos_ps5_is_base(void) {
+/* The console's model, by the direct memory the title is given: the same thresholds as VIVR-QSSR's qssr_profile.h
+   (Base below 13056 MiB, Pro at or above, unknown outside 8-16 GiB). HOS_PS5_MODEL=base or pro says it instead (a test). */
+int hos_ps5_console_model(void) {
     static int known = -1;
     if (known >= 0) return known;
-    const uint64_t mib = (uint64_t)sceKernelGetDirectMemorySize() >> 20;
+    const long long bytes = (long long)sceKernelGetDirectMemorySize();
     const char *m = getenv("HOS_PS5_MODEL");
-    known = m && *m ? strcmp(m, "base") == 0 : mib < 12800;
-    fprintf(stderr, "[ps5] console: %s (direct memory %llu MiB%s)\n", known ? "base PS5" : "PS5 Pro",
-            (unsigned long long)mib, m && *m ? ", HOS_PS5_MODEL" : "");
+    if (m && *m) {
+        if (!strcmp(m, "base")) known = HOS_CONSOLE_MODEL_BASE;
+        else if (!strcmp(m, "pro")) known = HOS_CONSOLE_MODEL_PRO;
+        else known = HOS_CONSOLE_MODEL_UNKNOWN;
+    } else {
+        known = hos_console_model_for_memory(bytes);
+    }
+    fprintf(stderr, "[ps5] console: %s (direct memory %llu MiB%s)\n",
+            known == HOS_CONSOLE_MODEL_BASE ? "base PS5" : known == HOS_CONSOLE_MODEL_PRO ? "PS5 Pro" : "unknown console",
+            (unsigned long long)(bytes >> 20), m && *m ? ", HOS_PS5_MODEL" : "");
     return known;
 }
+int hos_ps5_is_base(void) { return hos_ps5_console_model() == HOS_CONSOLE_MODEL_BASE; }
+int hos_ps5_is_pro(void) { return hos_ps5_console_model() == HOS_CONSOLE_MODEL_PRO; }
 uint64_t hos_ps5_l3_mask[2];   /* (the two halves of the title's processors by level 3 cache; 0: not read) */
 void hos_ps5_cpu_topology(void) {
     uint64_t was = 0;

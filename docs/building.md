@@ -13,7 +13,7 @@ Most people need only this. Download the builder from [Releases](https://github.
 
 | Option | What it does |
 | --- | --- |
-| `--qssr FILE` | Your own `libScePsmlMfsr2b.prx`: a dump or a backport, of any size. A file of that name beside the builder or beside the game is found without this |
+| `--qssr FILE` | Your own `libScePsmlMfsr2b.prx`: a dump or a backport, of any size. A PS5 Pro does not use it. A file of that name beside the builder or beside the game is found without this |
 | `--out DIR` | Where the title goes. Otherwise the folder `PS5 title` beside the builder |
 | `--yes` | Asks nothing: accepts what has to be installed, and Docker's terms. For a start without a person |
 | `--jobs N`, `--memory GB` | At most so many files at once, and so much memory. Otherwise it chooses: half of the memory of a computer with 32 GB or less, 40 % of a larger one |
@@ -115,30 +115,35 @@ The source includes `sce_sys/param.json` for `PPSA93339` with the PS5 display na
 
 Keep `eboot.bin`, `image.bin`, `hyrule_shaders.bin`, generated prompts, program banks, the NUP and the private Lossless pack local. The public build entry point requires the complete validated prepared bundle; it rejects program-only or incompatible banks. [Install the title](installing.md), [Startup and caches](startup-and-cache.md), [PGO and ThinLTO](../PGO-AND-THINLTO.md)
 
-## QSSR: the console's own upscaler
+## QSSR and PSSR: the console's own upscaler
 
-The base PS5 has an upscaler module of its own, `libScePsmlMfsr2b.prx`. A build can use it in place of FSR 4. You ask for it when you build, because the module has to be your own. A build without these settings has none of it: FSR 4 upscales, and the menu has no 4K at 60.
+Base PS5 and Slim use QSSR (`libScePsmlMfsr2b.prx`, the owner's module). PS5 Pro uses its system PSSR (`libScePsml.sprx`, the `scePsmlMfsr2*` exports) exclusively; the QSSR module and its settings are ignored on a Pro. **PSSR on a PS5 Pro is experimental and not tested on a console**: it was written from the system library of firmware 14.42 and has only been checked on a computer, with stand-ins for the console ([`tests/test_ps5_pssr.py`](../tests/test_ps5_pssr.py)). Both draw in place of FSR 4 wherever the Upscaler row has FSR 4, and everything else stays as with FSR 4 (the 3D's size, the sharpening, the texture detail). Frame generation is still FSR 3.1's. When the model's native upscaler cannot draw, FSR 4 does.
+
+The title tells the model by the direct memory it is given: Base below 13056 MiB, Pro at or above, unknown outside 8 to 16 GiB (then FSR 4 draws). The native path is compiled in with `PS5_QSSR=1` (the builder always sets it). On PS5 Pro the system library is loaded at run time only when PSSR is used and its exports are resolved by NID; it is not a mandatory startup import, so an older Base/Slim firmware without `libScePsml.sprx` still reaches QSSR normally. The QSSR module is Base/Slim only.
 
 | Setting | What it does |
 | --- | --- |
-| `PS5_QSSR=1` | Compiles it in ([`gpu/vk/vk_qssr_ps5.cpp`](../gpu/vk/vk_qssr_ps5.cpp)), around the unchanged source of the shared bridge in [`third_party/qssr`](../third_party/qssr/PROVENANCE.md) (API v1, pinned in [`ps5/qssr_assets.py`](../ps5/qssr_assets.py)). `PS5_QSSR_BRIDGE=DIR` names another folder for it. |
-| `PS5_QSSR_PRX=FILE` | Puts your own module in the title folder, as `psml/libScePsmlMfsr2b.prx`. Any copy will do: a dump, a backport for another firmware, wrapped already or not, with a packager's padding. Its size and checksum are no condition. The build looks for the eight functions that the title calls, at the places where it calls them. When they are not there, it says so and makes the title without the module: FSR 4 upscales. Your file is only read. The console's loader refuses a dump as it is (`0x80020008` on firmware 13.590.001), so the title gets a copy with the two version numbers a title's modules have, wrapped by `ps5-native-tool`. No code in it differs. Only the module of firmware 13.60 was played with; the build says when yours is another version. `--check` tests the file without building, and so does `python3 ps5/qssr_assets.py FILE`. |
+| `PS5_QSSR=1` | Compiles the native path in ([`gpu/vk/vk_qssr_ps5.cpp`](../gpu/vk/vk_qssr_ps5.cpp)): Base QSSR around the unchanged shared bridge in [`third_party/qssr`](../third_party/qssr/PROVENANCE.md) (API v1, pinned in [`ps5/qssr_assets.py`](../ps5/qssr_assets.py)), and PS5 Pro PSSR through [`gpu/pssr/pssr_vulkan_bridge.cpp`](../gpu/pssr/pssr_vulkan_bridge.cpp). `PS5_QSSR_BRIDGE=DIR` names another folder for the Base bridge. |
+| `PS5_QSSR_PRX=FILE` | Puts your own Base/Slim module in the title folder, as `psml/libScePsmlMfsr2b.prx`. Any copy will do: a dump, a backport for another firmware, wrapped already or not, with a packager's padding. Its size and checksum are no condition. The build looks for the eight functions that the title calls, at the places where it calls them. When they are not there, it says so and makes the title without the module: FSR 4 upscales on Base/Slim. Your file is only read. The console's loader refuses a dump as it is (`0x80020008` on firmware 13.590.001), so the title gets a copy with the two version numbers a title's modules have, wrapped by `ps5-native-tool`. No code in it differs. Only the module of firmware 13.60 was played with; the build says when yours is another version. `--check` tests the file without building, and so does `python3 ps5/qssr_assets.py FILE`. |
 
 ```bash
 PS5_QSSR=1 PS5_QSSR_PRX=/path/to/libScePsmlMfsr2b.prx ./build-mac.sh /path/to/oot.nup
 ```
 
-There is nothing to choose on the console: in such a title QSSR upscales in every picture mode, and the menu also offers [4K at 60](configuration.md#picture-modes). The 3D's size, the sharpening and the rest of the picture settings are the same as with FSR 4. QSSR only upscales; frame generation is still FSR 3.1's. When QSSR cannot draw, FSR 4 does.
+A title with one of the two offers [4K at 60](configuration.md#picture-modes). Base/Slim without QSSR stay on FSR 4 and start in 4K at 30. On a PS5 Pro the menu's **PSSR scale** row sets the size the 3D is drawn at in the 4K modes: 33, 42, 50, 58 or 67% (default 50%, the modes' own size). Every other mode, and the VR picture, keeps its own size. Saved QSSR options are ignored on a Pro, which has fixed settings for PSSR (metering and sharpening, detail 15).
 
-`RX_VK_QSSR=0` in `hyrule_env.txt` leaves QSSR out for the run, to compare the two. From one spot at 4K and 30 fps, a base PS5 (firmware 13.60, 2026-12-30) took 13.3 ms of GPU time a frame with QSSR and 18.8 ms with FSR 4; set **FPS counter** to Breakdown to see it.
+`RX_VK_QSSR=0` in `hyrule_env.txt` leaves QSSR out on Base/Slim for the run; it is ignored on a Pro. From one spot at 4K and 30 fps, a base PS5 (firmware 13.60, 2026-12-30) took 13.3 ms of GPU time a frame with QSSR and 18.8 ms with FSR 4; set **FPS counter** to Breakdown to see it.
 
 The log says which one draws:
 
-- `vk: Base PS5 QSSR on the chain, in place of FSR 4: 1920x1080 -> 3840x2160, ...`: QSSR draws.
-- `vk: Base PS5 QSSR: ...: FSR 4 draws from now on`, with the reason: the module is missing or refused, the driver did not take its commands, or three frames in a row failed.
+- `vk: Base PS5 QSSR on the chain, in place of FSR 4: 1920x1080 -> 3840x2160, ...` or `vk: PS5 Pro PSSR on the chain, in place of FSR 4: ...`: the native upscaler draws.
+- `vk: Base PS5 QSSR: ...: FSR 4 draws from now on` or `vk: PS5 Pro PSSR: ...`, with the reason: the module is missing or refused, the driver did not take its commands, or three frames in a row failed.
+- On a Pro the frame chain's own lines still say `Base PS5 QSSR`. Their source is part of what the prepared shaders are bound to, so the name stays until those are made again.
 - `vk: Base PS5 QSSR: ... MB free, no room for its ... MB now: FSR 4 draws, asked again in 600 frames` (then twice as long each time, to 9600): it needs 48 MB at 1080p, 79 MB at 1440p and 166 MB at 4K, and 512 MB must stay free beside that.
 
-Its commands go into the frame's own command buffer, without a wait: [`gpu/vk/qssr_stream.h`](../gpu/vk/qssr_stream.h) says how. For that the link puts one function in front of the driver's `ac_emit_cp_write_data`. QSSR's commands also write over the two registers in which the driver keeps its compute scratch memory, which some of the game's shaders use, so each frame ends by loading them back: the title's hook on `sceAgcDriverSubmitDcb` copies the driver's values from each submit before it is sent.
+PS VR2 needs the model's native upscaler: QSSR on Base/Slim, PSSR on Pro. Without it VR stays off and the TV keeps FSR 4; there is no FSR VR fallback. The headset thread starts only after a native-upscaled frame has succeeded, not merely when the module is present.
+
+Their commands go into the frame's own command buffer, without a wait: [`gpu/vk/qssr_stream.h`](../gpu/vk/qssr_stream.h) says how. For that the link puts one function in front of the driver's `ac_emit_cp_write_data`. The commands also write over the two registers in which the driver keeps its compute scratch memory, which some of the game's shaders use, so each frame ends by loading them back: the title's hook on `sceAgcDriverSubmitDcb` copies the driver's values from each submit before it is sent.
 
 ## Carry the profile over after a change
 

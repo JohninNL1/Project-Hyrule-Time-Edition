@@ -11,6 +11,7 @@
 #define qssrBridgeDispatch qssrStreamBridgeDispatch
 #define qssrBridgeRunSolidSmoke qssrStreamBridgeRunSolidSmoke
 #include "qssr_stream.h"
+#include "../pssr/pssr_stream.h"   // (append_scratch)
 
 #include <atomic>
 #include <cstring>
@@ -201,6 +202,18 @@ bool known(const Frame& f) {
         at += n;
     }
     return f.count != 0;
+}
+
+uint32_t append_scratch(uint32_t* words, uint32_t capacity, uint32_t count) {
+    if (!words || count > capacity || capacity - count < 5 || !make_scratch_table()) return 0;
+    const uint64_t table = reinterpret_cast<uintptr_t>(scratch_table.load(std::memory_order_relaxed));
+    const uint32_t load[5] = {0xc0036300u, static_cast<uint32_t>(table),
+                              static_cast<uint32_t>(table >> 32), 1u << 31, kTableCount};
+    std::memcpy(words + count, load, sizeof load);
+    // (PSSR's shaders read the data of its commands where it was written, in this block: out of the processor's cache, before the GPU looks. QSSR's frames are
+    // written back by the bridge's own submit)
+    flushCache(words, size_t(count + 5) * sizeof(uint32_t));
+    return count + 5;
 }
 
 void mark(uint64_t address) { marked.store(address, std::memory_order_release); }

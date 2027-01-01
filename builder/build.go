@@ -74,8 +74,9 @@ func (b *build) all(checkOnly bool) error {
 	if b.qssr != "" {
 		b.ui.say("QSSR module: %s", b.qssr)
 	} else {
-		b.ui.say("QSSR module: none. FSR 4 scales the picture up, and the top mode is 4K at 30. For 4K at 60 with the PS5's own\nupscaler, put %s from your own PS5 beside this program and build again.", qssrName)
+		b.ui.say("QSSR module: none. FSR 4 scales the picture up, the top mode is 4K at 30, and a PS VR2 cannot be used. For 4K at 60 and the\nPS VR2, put %s from your own PS5 beside this program and build again.", qssrName)
 	}
+	b.ui.say("PS5 Pro: the title uses the Pro's own upscaler (PSSR). That is experimental and not tested on a console.")
 	b.ui.say("The title goes to: %s", filepath.Join(b.out, titleID))
 	if err := b.ready(); err != nil {
 		return err
@@ -335,11 +336,15 @@ func (b *build) steps() error {
 		return err
 	}
 	mounts := []string{game, bind(made, "/out", true)}
-	env := func() []string { return []string{"PS5_PREPARE_JOBS=" + strconv.Itoa(b.jobs(min(16, b.gb*2/5)))} }
+	// (PS5_QSSR=1 compiles the native upscaler path on every build: system PSSR on PS5 Pro, and Base QSSR when the owner's
+	// module is present; PS5_QSSR_PRX stages that module only when it was supplied)
+	env := func() []string {
+		return []string{"PS5_PREPARE_JOBS=" + strconv.Itoa(b.jobs(min(16, b.gb*2/5))), "PS5_QSSR=1"}
+	}
 	if b.qssr != "" {
 		mounts = append(mounts, bind(b.qssr, "/game/qssr.prx", false))
 		plain := env
-		env = func() []string { return append(plain(), "PS5_QSSR=1", "PS5_QSSR_PRX=/game/qssr.prx") }
+		env = func() []string { return append(plain(), "PS5_QSSR_PRX=/game/qssr.prx") }
 	}
 	err = b.run(step{image: b.image, network: true, mounts: mounts, env: env, tries: 4, idle: 8 * time.Hour,
 		command: func() []string {
