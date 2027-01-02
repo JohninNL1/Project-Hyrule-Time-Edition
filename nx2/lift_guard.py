@@ -25,7 +25,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.path.join(HERE, "lift_guard.txt")
-SOURCES = ("oot_patches", "oot_site_fixes", "oot_wide", "oot_fov", "oot_shadow", "oot_jitter")
+SOURCES = ("oot_patches", "oot_site_fixes", "oot_wide", "oot_fov", "oot_shadow", "oot_jitter", "oot_headset")
 KEY = "guard "   # (its own among the lift's stats)
 HOST = re.compile(r"\b(?:hos|entry_sym)_\w+")
 FPCR = re.compile(r"c->fpcr\s*=(?!=)[^;\n]*;( \{ extern void hos_fpcr_sync\(Ctx \*A64_NOESC\); hos_fpcr_sync\(c\); \})?")

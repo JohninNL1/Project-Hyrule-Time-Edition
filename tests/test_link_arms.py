@@ -123,6 +123,7 @@ a = sys.argv; out = Path(a[a.index('--extract') + 1]); open({str(log)!r}, 'a').w
                 la.of_game(work / game, assets, mark, nup=nup)
                 assert len(made) == times and (assets / 'hyrule_arms.bin').read_bytes() == b'arms' and [p.name for p in assets.iterdir() if p.is_dir()] == []
             asked = log.read_text().splitlines()[0]
+            assert all(x in asked for x in ('Model/Weapon_Range_SlingShot.Weapon_Range_SlingShot.bfres.zs', 'Model/Item_Hookshot.Item_Hookshot_Body.bfres.zs', 'Model/Armor_Child_Mask_Keaton.Armor_Child_Mask_Keaton.bfres.zs'))
             assert '--only romfs' in asked and 'Pack/ZsDic.pack.zs' in asked and 'Model/Player_Child.Player_Child.bfres.zs,' in asked and 'Model/Weapon_Sword_Biggoron.Weapon_Sword_BrokenBiggoron.bfres.zs' in asked
             try:
                 la.of_game(work / 'broken.nup', assets, 'three', nup=nup)
@@ -144,15 +145,15 @@ def main():
     # a skeleton's places, a model of his own, and one he wears with a bone of its own on his arm
     bones = link_bones(.25)
     smooth = [b[0] for b in bones if b[4] == 'smooth']
-    arm, waist, collar, other = (smooth.index(n) for n in ('Arm_1_L', 'Waist', 'Clavicle_L', 'Arm_1_R'))
-    points = [(0, 0, 0, [arm], [1]), (1, 0, 0, [arm, collar], [.3, .7]), (0, 1, 0, [arm, waist], [.6, .4]), (1, 1, 0, [arm, waist], [.4, .6]), (2, 0, 0, [waist], [1]), (3, 0, 0, [arm, other], [.4, .4])]
+    arm, wrist, above, other = (smooth.index(n) for n in ('Arm_2_L', 'Wrist_L', 'Arm_1_L', 'Arm_2_R'))
+    points = [(0, 0, 0, [arm], [1]), (1, 0, 0, [arm, wrist], [.3, .7]), (0, 1, 0, [arm, above], [.6, .4]), (1, 1, 0, [arm, above], [.4, .6]), (2, 0, 0, [above], [1]), (3, 0, 0, [arm, other], [.4, .4])]
     skin = (points, [0, 1, 2, 0, 1, 3, 2, 1, 0, 4, 1, 2, 5, 1, 2], 2)
     link = la.Model(Maker().make(bones, [skin, ([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [0, 1, 2], 0)]))
     assert [b.name for b in link.bones] == [b[0] for b in bones] and link.matrices == [(i, True) for i, b in enumerate(bones) if b[4] == 'smooth'] + [(2, False)]
     place = {b.name: b.rest for b in link.bones}
     near([place['Wrist_L'][k] for k in (3, 7, 11)], la.point(place['Waist'], (.05 + .1 + .5, .3, 0)))   # (the arm is stretched to the side)
     kept = [p.kept for p in la.pieces(link, 0)]
-    assert kept == [[0, 1, 2, 2, 1, 0], []], kept                                            # (most of each corner is that arm's and its collarbone's)
+    assert kept == [[0, 1, 2, 2, 1, 0], []], kept                                            # (most of each corner is that forearm's and its hand's: not the upper arm, the shoulder or the body)
     ages = [la.skeleton(link), la.skeleton(link)]
     for row, (bone, is_smooth) in zip(la.follow(link, ages[0]), link.matrices):              # (at rest: each matrix is none, or the place of a rigid bone)
         assert row[0] == bone
@@ -189,6 +190,9 @@ def main():
     assert [(t[0], t[1], t[2], t[3]) for t in things] == [(36, 1, la.KINDS['sword'], 0)]
     near(things[0][4][0][0], la.mul(la.sockets(ages[0], 'sword')[0], (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, .2)))
     near(things[0][4][1][1], la.mul(la.sockets(ages[0], 'sword')[1], (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, .2)))
+    # what he shoots and throws with is in his left hand too; what only hangs on him may be missing from a game
+    assert [(n, k) for n, k, _ in la.THINGS if k == 'ranged'] == [('Weapon_Range_SlingShot', 'ranged'), ('Weapon_Range_Bow', 'ranged')] and {'Item_Hookshot.Item_Hookshot_Body', 'Item_Boomerang'} <= {n for n, k, _ in la.THINGS if k == 'held'}
+    assert la.MAGIC == b'HYA2' and la.sockets(ages[0], 'ranged') == la.sockets(ages[0], 'sword') and all(k in ('worn', 'ocarina') for _, k in la.HUNG) and len({la.file_of(n) for n, *_ in la.THINGS + la.HUNG}) == len(la.THINGS + la.HUNG)
     for bad in (b'', b'FRES' + bytes(0x200), bytes(0x400)):
         try:
             la.Model(bad)

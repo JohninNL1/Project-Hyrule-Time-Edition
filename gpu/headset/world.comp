@@ -214,6 +214,8 @@ layout(push_constant) uniform View {
     vec4 screen;      // the panel: distance, half width, half height
     vec4 world;       // the picture's lens: half width, half height; how much sharpened; how far between the two pictures (1: scene as it is)
     vec4 look;        // where it is sharp (gaze.h gaze_cone_at)
+    vec4 aim;         // what the player aims along, in the camera the picture was drawn with: from there; how wide a dot of it looks (0: none)
+    vec4 aim_way;     // and its direction
     ivec2 size;       // one eye
     ivec2 render;     // the depth
 } pc;
@@ -312,6 +314,19 @@ vec2 panel_at(int e, vec2 t) {                                      // (0..1 on 
     return 0.5 + 0.5 * vec2(h.x, -h.y) / pc.screen.yz;
 }
 float encoded(float v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+// the aim: a few dots along it, each half as far again and more, and all as large to the eye. How much of one is there; near: of what the eye sees there, which may be before it
+float dot_at(int e, vec2 t, float near) {
+    vec3 o = pc.moved[e].xyz, d = turn(pc.turned, vec3(t, -1.0)), to = pc.aim.xyz - o, side = cross(to, pc.aim_way.xyz);
+    d = d / length(d);
+    if (abs(dot(d, side)) > 2.0 * pc.aim.w * length(side)) return 0.0;   // (beside the line)
+    float most = 0.0, far = 1.5;
+    for (int i = 0; i < 7; i++) {
+        vec3 p = to + pc.aim_way.xyz * far;
+        if (-(p.z + o.z) * near < 1.02) most = max(most, 1.0 - length(p / length(p) - d) / pc.aim.w);
+        far *= 1.6;
+    }
+    return most;
+}
 float fine_at(vec2 t) { return clamp(dot(pc.look.xyz, vec3(t, 1.0)) / sqrt(dot(t, t) + 1.0) - pc.look.w, 0.0, 1.0); }
 void main() {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy) * 2;
@@ -338,6 +353,10 @@ void main() {
         }
         vec3 p = place(t, scale), c = vec3(0.0);
         if (p.z > 0.0) c = clamp(world_at(p.xy + way * a, per / (2.0 * pc.world.xy), each ? fine_at(t) : 0.0) * p.z, 0.0, 1.0);
+        if (pc.aim.w > 0.0) {                                       // (light, with a dark rim: seen on snow too)
+            float there = dot_at(e, t, near_at(ivec2(floor(p.xy + way * a)))), light = smoothstep(0.3, 0.5, there);
+            c = mix(c, vec3(1.0, 0.8, 0.25) * light, max(light, 0.6 * smoothstep(0.0, 0.2, there)));
+        }
         vec2 uv = panel_at(e, t);
         if (all(greaterThanEqual(uv, vec2(-0.01))) && all(lessThanEqual(uv, vec2(1.01)))) {
             // four places of the pixel, each a look at 2x2 of the layer's: one eye pixel covers about 3 of them each way

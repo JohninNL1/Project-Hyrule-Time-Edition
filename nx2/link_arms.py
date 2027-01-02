@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Link's arms for the PS VR2's Sense controllers (gpu/headset/arms.h), from the player's own game: his skeletons, which triangles of each
-of his pieces are his arms, how each bone matrix of a piece follows the skeleton, and how a sword or shield lies in each hand.
+"""Link's arms for first person in the PS VR2 (gpu/headset/arms.h), from the player's own game: his skeletons, which triangles of each
+of his pieces are his forearms and hands, how each bone matrix of a piece follows the skeleton, and how what he holds lies in each hand.
 
 The file it makes holds vertex numbers and places of bones of this copy of the game. It goes in the player's package and nowhere else.
 
@@ -20,21 +20,32 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
-MAGIC = b"HYA1"
+MAGIC = b"HYA2"
 AGES = ("Player_Child", "Player_Adult")
 WORN = (("Armor_Adult_Goron", 1), ("Armor_Adult_Zora", 1), ("Armor_Adult_Gauntlet_Silver", 1), ("Armor_Adult_Gauntlet_Gold", 1),
         ("Armor_Adult_HeavyBoot", 1), ("Armor_Adult_HoverBoot", 1))
-# what he holds: a sword, a shield; what hangs on his body, which is not drawn when only his arms are; and a thing held like a sword, but no weapon of his
-KINDS = {"sword": 1, "shield": 2, "worn": 3, "held": 4}
+# what he holds: a sword, a shield; what hangs on his body, which is not drawn when only his arms are; a thing held like a sword, but no weapon of
+# his; what he shoots with; and his ocarina, which hangs on him until he plays it
+KINDS = {"sword": 1, "shield": 2, "worn": 3, "held": 4, "ranged": 5, "ocarina": 6}
 # (the last numbers: where the hand holds it, from the model's own middle: LongshotVR measured both)
 THINGS = (("Weapon_Sword_Kokiri", "sword", (0, 0, 0)), ("Weapon_Sword_Master", "sword", (0, 0, 0)), ("Weapon_Sword_Master_Dark", "sword", (0, 0, 0)),
           ("Weapon_Sword_Biggoron", "sword", (0, 0, 0)), ("Weapon_Sword_Biggoron.Weapon_Sword_BrokenBiggoron", "sword", (0, 0, 0)),
           ("Item_DekuStick", "held", (0, .011, -.22)), ("Item_Hammer", "held", (0, 0, -.08)),
+          ("Item_Hookshot.Item_Hookshot_Body", "held", (0, 0, 0)), ("Item_Boomerang", "held", (0, 0, 0)),
+          ("Weapon_Range_SlingShot", "ranged", (0, 0, 0)), ("Weapon_Range_Bow", "ranged", (0, 0, 0)),
           ("Weapon_Shield_Deku", "shield", (0, 0, 0)), ("Weapon_Shield_Hylian", "shield", (0, 0, 0)), ("Weapon_Shield_Hylian_Dark", "shield", (0, 0, 0)),
           ("Weapon_Shield_Mirror", "shield", (0, 0, 0)),
           ("Weapon_Sheath_Kokiri", "worn", (0, 0, 0)), ("Weapon_Sheath_Master", "worn", (0, 0, 0)), ("Weapon_Sheath_Master_Dark", "worn", (0, 0, 0)),
           ("Weapon_Sheath_Biggoron", "worn", (0, 0, 0)), ("Weapon_Quiver_001", "worn", (0, 0, 0)), ("Item_Gauntlet_Goron", "worn", (0, 0, 0)),
           ("Item_OcarinaHolder_Fairy", "worn", (0, 0, 0)), ("Item_OcarinaHolder_Time", "worn", (0, 0, 0)))
+
+# what else hangs on him, each only if the game has it: bags, scales, pouches, his hat, glasses and masks (the list is LongshotVR's worn_items.py)
+HUNG = tuple((n, "worn") for n in (
+    *("Item_%s_%s" % (bag, size) for bag in ("BombBag", "BulletBag", "NutBag", "StickBag", "Quiver", "Wallet") for size in ("Small", "Medium", "Large")),
+    "Item_Scale_Silver", "Item_Scale_Gold", "Item_Bottle.Item_Bottle_Pouch", "Item_Bottle_Fairy.Item_Bottle_Fairy_Pouch", "Item_Bottle_Poe.Item_Bottle_Poe_Pouch",
+    "Item_AgonyStone", "Armor_Adult_GlassTruth", "Armor_Child_GlassTruth", "Armor_Adult_Default_Head", "Armor_Child_Default_Head",
+    *("Armor_Child_Mask_" + m for m in ("Bunny", "Gerudo", "Goron", "Keaton", "Skull", "Spooky", "Truth", "Zora", "Amiibo0", "Amiibo1")))) + (
+    ("Item_Ocarina_Fairy", "ocarina"), ("Item_Ocarina_Fairy.Item_Ocarina_Fairy_Saria", "ocarina"), ("Item_Ocarina_Time", "ocarina"))
 
 # ---- a place: 3 rows of 4 ----
 IDENTITY = (1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.)
@@ -169,20 +180,19 @@ class Model:
 
 
 def arm_of(model):
-    """For each bone the arm it is of, and the one it joins to the body: 0 left, 1 right, or -1"""
-    arm, joint = [], []
+    """For each bone the forearm and hand it is of: 0 left, 1 right, or -1"""
+    arm = []
     for b in model.bones:
         side = {"_L": 0, "_R": 1}.get(b.name[-2:], -1)
         above = arm[b.parent] if b.parent >= 0 else -1
-        arm.append(side if b.name[:-2] in ("Arm_1", "Arm_2", "Wrist") else above)   # (what he wears may begin below his shoulder)
-        joint.append(side if b.name[:-2] in ("Clavicle", "Ph_Clavicle_Assist") else -1)
-    return arm, joint
+        arm.append(side if b.name[:-2] in ("Arm_2", "Wrist") else above)   # (what he wears may begin at his hand)
+    return arm
 
 
 def pieces(model, _age=0):
-    """For each mesh its triangles that are an arm's: of each corner at least half follows that arm and its collarbone. One that follows the
-    chest more is left out, as his body is elsewhere than the player's"""
-    arm, joint = arm_of(model)
+    """For each mesh its triangles that are a forearm's or a hand's: of each corner at least half follows that one. The upper arm and the shoulder are
+    left out with his body: where the player's own are nobody knows, and seen from inside they hang before the eyes"""
+    arm = arm_of(model)
     out = []
     for bone, skin, n, where, points, meshes in model.shapes():
         side = [-1] * n
@@ -194,17 +204,15 @@ def pieces(model, _age=0):
             for v in range(n):
                 follows = [j for part in joints[v] for j in part][:skin]
                 share = [w for part in weights[v] for w in part][:skin] if weights else [1.] + [0.] * (skin - 1)
-                own, near = [0., 0.], [0., 0.]
+                own = [0., 0.]
                 for j, w in zip(follows, share):
                     if w and j < len(model.matrices):
                         b = model.matrices[j][0]
                         if arm[b] >= 0:
                             own[arm[b]] += w
-                        elif joint[b] >= 0:
-                            near[joint[b]] += w
                 all_of_it = sum(share) or 1.
                 for s in (0, 1):
-                    if own[s] > 0 and own[s] + near[s] >= .5 * all_of_it:
+                    if own[s] >= .5 * all_of_it:
                         side[v] = s
         for first, index in meshes:
             kept = []
@@ -273,9 +281,9 @@ def pack(ages, worn, things):
     rows = []
     for m, kind, held in things:
         root = next((k for k, (b, _) in enumerate(m.matrices) if m.bones[b].name == "Skl_Root"), 0) if m.matrices else 0
-        if kind != "worn" and not m.matrices:
+        if kind not in ("worn", "ocarina") and not m.matrices:
             raise ValueError("a thing to hold without a bone")
-        bone = None if kind == "worn" else m.matrices[root]
+        bone = None if kind in ("worn", "ocarina") else m.matrices[root]
         back = (1., 0., 0., -held[0], 0., 1., 0., -held[1], 0., 0., 1., -held[2])
         places = [[mul(mul(s, back), IDENTITY if bone is None or bone[1] else m.bones[bone[0]].rest) for s in sockets(link, kind)] for link in links]
         rows += [struct.pack("<IIIi48f", size, len(m.matrices), KINDS[kind], root, *(v for age in places for hand in age for v in hand)) for size in sorted(set(m.sizes()))]
@@ -318,10 +326,10 @@ def make(romfs, out):
     dictionary = zs_dictionary(str(romfs))
 
     def model(name):
-        name = name if "." in name else name + "." + name
-        with open(os.path.join(str(romfs), "Model", name + ".bfres.zs"), "rb") as f:
+        with open(os.path.join(str(romfs), file_of(name)), "rb") as f:
             return Model(zstandard.ZstdDecompressor(dict_data=dictionary).decompress(f.read(), max_output_size=1 << 29))
-    blob = pack([model(n) for n in AGES], [(model(n), age) for n, age in WORN], [(model(n), kind, held) for n, kind, held in THINGS])
+    blob = pack([model(n) for n in AGES], [(model(n), age) for n, age in WORN], [(model(n), kind, held) for n, kind, held in THINGS] +
+                [(model(n), kind, (0, 0, 0)) for n, kind in HUNG if os.path.isfile(os.path.join(str(romfs), file_of(n)))])
     with open(str(out) + ".part", "wb") as f:
         f.write(blob)
     os.replace(str(out) + ".part", str(out))
@@ -344,7 +352,7 @@ def of_game(game, assets, mark, nup=None):
         old.unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)
     assets.mkdir(parents=True, exist_ok=True)
-    names = ["Pack/ZsDic.pack.zs"] + [file_of(x if isinstance(x, str) else x[0]) for x in AGES + WORN + THINGS]
+    names = ["Pack/ZsDic.pack.zs"] + [file_of(x if isinstance(x, str) else x[0]) for x in AGES + WORN + THINGS + HUNG]
     try:
         subprocess.run([sys.executable, "-I", "-u", "-X", "utf8", str(nup or Path(__file__).resolve().parent / "nup.py"), str(game), "--only", "romfs",
                         "--extract", str(work), "--romfs-parts", ",".join(names)], check=True)
@@ -378,7 +386,7 @@ def main():
     else:
         p.error("--romfs and --out, or --game and --assets")
     _, models, meshes, things = unpack(blob)
-    print("Link's arms: %d models, %d meshes (%d of %d triangles are his arms), %d things he holds or wears" % (
+    print("Link's arms: %d models, %d meshes (%d of %d triangles are his forearms and hands), %d things he holds or wears" % (
         len(models), len(meshes), sum(len(m[3]) for m in meshes) // 3, sum(m[2] for m in meshes) // 3, len(things)))
 
 

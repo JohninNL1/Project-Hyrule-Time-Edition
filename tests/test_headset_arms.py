@@ -114,19 +114,24 @@ int main(int, char** v) {
     p = arms_piece(a, rows); assert(p.what == Piece::Ours && p.kept == 6 && arms_indices(nullptr)[p.first] < 6 && rows.size() == n * 12); const std::vector<float> was = rows; const uint64_t serial = p.serial;
     now_.stance.hand[1].at.pos[1] += .1f; p = arms_piece(a, rows); assert(p.serial == serial && rows == was); a.frame++; p = arms_piece(a, rows); assert(p.serial != serial && rows != was);
     { const uint64_t one = p.serial; vp[3] = .5f; p = arms_piece(a, rows); assert(p.serial != one); }   // (another camera in the same frame)
-    a.points = 108, a.count = 3, p = arms_piece(a, rows), assert(p.what == Piece::None); a.count = 15;                      // (a piece of him without any of his arms)
+    a.points = 108, a.count = 3, p = arms_piece(a, rows); assert(p.what == Piece::None); a.count = 15;                      // (a piece of him without any of his arms)
     // one the list has not, with his bones: left out too. Somebody else's: as it is
     a.points = 5555; assert(arms_piece(a, rows).what == Piece::None); a.matrices = n + 1; assert(arms_piece(a, rows).what == Piece::As); a.points = 72, a.matrices = n;
-    // the sword: in the hand that took it while it is drawn, else not seen; the shield in the other one; what he wears: not seen
+    // the sword: in the left hand while it is drawn, else not seen; the shield in the right one; what he wears: not seen
     const auto thing = [&](uint64_t points, uint32_t drawn) { a.points = points, a.matrices = 1, a.count = 3, now_.drawn = drawn, a.frame++; return arms_piece(a, rows).what; };
-    now_.sword = 1; assert(thing(36, 1) == Piece::Ours && rows.size() == 12); const float right = rows[3]; now_.sword = 0; assert(thing(36, 1) == Piece::Ours && rows[3] < right - .2f);
-    assert(thing(36, 0) == Piece::None && thing(36, 2) == Piece::None && thing(48, 1) == Piece::None && thing(48, 16) == Piece::Ours && rows[3] > right - .2f && thing(60, 17) == Piece::None);
+    assert(thing(48, 16) == Piece::Ours && rows.size() == 12); const float right = rows[3]; assert(thing(36, 1) == Piece::Ours && rows[3] < right - .2f);
+    assert(thing(36, 0) == Piece::None && thing(36, 2) == Piece::None && thing(48, 1) == Piece::None && thing(60, 17) == Piece::None);
     // the Hylian Shield is on the child's back, in the adult's hand
     assert(thing(138320, 16) == Piece::None); now_.stance.age = 1; assert(thing(138320, 16) == Piece::Ours); now_.stance.age = 0;
     // a stick held like one, by the bit of what is in his hands; lying about, it is the game's
     assert(thing(84, 2) == Piece::Ours && thing(84, 1) == Piece::As);
-    // that hand is not followed: nothing of it. One in a shop, a metre away: the game's
-    now_.stance.hand[0].there = false; assert(thing(36, 1) == Piece::None && thing(48, 16) == Piece::Ours); now_.stance.hand[0].there = true; game[3] = 1.1f; assert(thing(36, 1) == Piece::As && thing(36, 0) == Piece::As); game[3] = .2f;
+    // a slingshot or a bow in the left hand, by the bit of what he shoots with; the ocarina at his belt is not seen, but for the notes he plays on it
+    assert(thing(108, 8) == Piece::Ours && rows[3] < right - .2f && thing(108, 2) == Piece::As && thing(120, 0) == Piece::None && thing(120, 1u << 31) == Piece::As);
+    // no hand of the player's is followed (they play with a DualSense): his forearms and what he holds as the game moves them, and still nothing else of him
+    now_.stance.hand[0].there = now_.stance.hand[1].there = false; assert(thing(36, 1) == Piece::As && thing(48, 16) == Piece::As && thing(108, 8) == Piece::As && thing(36, 0) == Piece::None && thing(48, 1) == Piece::None && thing(60, 0) == Piece::None);
+    a.points = 72, a.matrices = n, a.count = 15, p = arms_piece(a, rows); assert(p.what == Piece::Part && p.kept == 6 && rows.empty()); a.points = 108, a.count = 3; assert(arms_piece(a, rows).what == Piece::None); now_.stance.hand[0].there = now_.stance.hand[1].there = true;
+    // that hand is not followed: nothing of it. What is drawn is his to the end of an arm; one in a shop beside him: the game's
+    now_.stance.hand[0].there = false; assert(thing(36, 1) == Piece::None && thing(48, 16) == Piece::Ours); now_.stance.hand[0].there = true; game[3] = 1.1f; assert(thing(36, 1) == Piece::Ours && thing(36, 0) == Piece::As); game[3] = 1.5f; assert(thing(36, 1) == Piece::As && thing(36, 0) == Piece::As); game[3] = .2f;
     // not from his eyes, or a picture of another camera: as the game has it
     now_.arms = false; assert(thing(36, 1) == Piece::As); now_.arms = true; same = false; assert(thing(36, 1) == Piece::As); same = true; assert(thing(36, 1) == Piece::Ours);
     puts("pieces: ok"); return 0;
@@ -156,14 +161,14 @@ def file_of_its_own():
     for upper in (.13, .24):
         bones = full_link(upper)
         smooth = [b[0] for b in bones if b[4] == 'smooth']
-        arm, waist = smooth.index('Arm_1_L'), smooth.index('Waist')
+        arm, waist = smooth.index('Arm_2_L'), smooth.index('Waist')
         points = [(0, 0, 0, [arm], [1])] * 3 + [(2, 0, 0, [waist], [1])] * 3
         ages.append(la.Model(Maker().make(bones, [(points, [0, 1, 2, 0, 1, 3, 2, 1, 0, 4, 1, 2, 5, 1, 2], 2), ([(0, 0, 0, [waist], [1])] * 9, [0, 1, 2], 2)])))
     def thing(n):
         return la.Model(Maker().make([('Root', -1, IDENTITY, (0, 0, 0), ''), ('Skl_Root', 0, IDENTITY, (0, 0, .2), 'rigid')], [([(0, 0, 0, [0], [1])] * n, [0, 1, 2], 1)]))
     hylian = thing(8)
     hylian.sizes = lambda: [138320]
-    return la.pack(ages, [], [(hylian, 'shield', (0, 0, 0)), (thing(3), 'sword', (0, 0, 0)), (thing(4), 'shield', (0, 0, 0)), (thing(5), 'worn', (0, 0, 0)), (thing(7), 'held', (0, 0, 0))])
+    return la.pack(ages, [], [(hylian, 'shield', (0, 0, 0)), (thing(3), 'sword', (0, 0, 0)), (thing(4), 'shield', (0, 0, 0)), (thing(5), 'worn', (0, 0, 0)), (thing(7), 'held', (0, 0, 0)), (thing(9), 'ranged', (0, 0, 0)), (thing(10), 'ocarina', (0, 0, 0))])
 
 
 def main():

@@ -9,6 +9,9 @@ struct headset_hands {
     float accel[3], gyro[3];       /* g, and radians a second, in the pad's axes */
     int motion;                    /* (those two are a reading) */
 };
+/* a hand of the player's while the picture is from Link's eyes: where its grip is (gpu/headset/hands.h grip_of), in the game's world and in the player's
+   room, and whether L2 is asked for (the shield raised) */
+struct headset_hold { float pos[3], quat[4], room_pos[3], room_quat[4]; int guard; };
 #ifdef __cplusplus
 extern "C" {
 #endif

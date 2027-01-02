@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The PS VR2, first person, with the Sense controllers: Link's own arms where the player's are, and his sword and shield in them
-// (tests/test_headset_arms.py). The renderer gives the graphics chip other bone matrices for the scene's picture; his shadow and the game's own
-// rules keep the game's. His body is left out meanwhile: it is elsewhere than the player's, and his arms would come out of it.
+// The PS VR2, first person: of Link only his hands, his forearms and what he holds are drawn (tests/test_headset_arms.py), with the Sense controllers where
+// the player's own hands are. The renderer gives the graphics chip other bone matrices for the scene's picture; his shadow and the game's own
+// rules keep the game's. All else of him is left out: it is elsewhere than the player's body, and seen from his own eyes it would hang in the picture.
 //
 // The arms (the grip laid on his hand, the elbow, the fingers, the shoulders under the head) are after OcarinaVR's rt_hands.cpp
 // (GPL-3.0-or-later, the ReTraced project). What he holds is known by the game's own models, after LongshotVR's held_gear.inc (GPL-3.0). The
@@ -113,8 +113,8 @@ private:
     uint64_t at_us_ = 0, seen_us_ = 0, used_us_ = 0;
 };
 /// What becomes of a thing the game draws (arms.cpp): As it has it; None: left out; Ours: with other bone matrices, and with `kept` of arms_indices() from `first` when
-/// that is not 0. serial: another for each place of the hands
-struct Piece { enum What { As, None, Ours } what = As; uint32_t first = 0, kept = 0; uint64_t serial = 0; };
+/// that is not 0; Part: only those, with the matrices it has. serial: another for each place of the hands
+struct Piece { enum What { As, None, Ours, Part } what = As; uint32_t first = 0, kept = 0; uint64_t serial = 0; };
 struct PieceAsked {
     uint64_t points;         // (the bytes of its first vertex stream)
     int count;               // (its indices)
@@ -129,7 +129,7 @@ bool arms_may(uint64_t points, uint64_t a, uint64_t b);
 Piece arms_piece(const PieceAsked& a, std::vector<float>& rows);
 const uint32_t* arms_indices(size_t* n);
 uint32_t arms_rows(uint32_t model);
-constexpr uint32_t kThingRows = 8;   // (no thing he holds has more)
+constexpr uint32_t kThingRows = 24;   // (no thing he holds has more: a slingshot 19)
 /// For the log: what was drawn since the last time
 void arms_report();
 /// His bones in the world for it. size: how much larger his arms are than the game's (the child's would be half the player's)
@@ -137,7 +137,7 @@ struct Posed { int age = 0; bool hand[2]{}; double size = 1; std::vector<arms::X
 
 class Arms {
 public:
-    enum Kind : uint32_t { Sword = 1, Shield = 2, Worn = 3, Held = 4 };
+    enum Kind : uint32_t { Sword = 1, Shield = 2, Worn = 3, Held = 4, Ranged = 5, Ocarina = 6 };
     /// A piece of Link, by what is drawn: which of indices() are his arms (none: nothing of it is)
     struct Mesh { uint32_t model = 0, points = 0, count = 0, first = 0, kept = 0; };
     struct Thing { uint32_t points = 0, matrices = 0, kind = 0; int root = 0; arms::X in[2][2]; };   // (against the left and the right wrist; for each age)
@@ -167,7 +167,7 @@ public:
     const std::vector<uint32_t>& indices() const { return indices_; }
     template <class F> void each_points(F f) const { for (const auto& i : by_points_) f(i.first); for (const Thing& t : things_) f(t.points); }
     const Thing* thing(uint64_t points, uint32_t matrices) const {
-        for (const Thing& t : things_) if (t.points == points && (t.matrices == matrices || t.kind == Worn)) return &t;
+        for (const Thing& t : things_) if (t.points == points && (t.matrices == matrices || t.kind == Worn || t.kind == Ocarina)) return &t;
         return nullptr;
     }
 
@@ -342,7 +342,7 @@ private:
         const auto place = [&](X* x) { float f[12]; if (!take(f, sizeof f)) return false; for (const float v : f) if (!std::isfinite(v)) return false; *x = of_rows(f); return true; };
         char magic[4];
         uint32_t n = 0;
-        if (!take(magic, 4) || std::memcmp(magic, "HYA1", 4)) return false;
+        if (!take(magic, 4) || std::memcmp(magic, "HYA2", 4)) return false;
         for (Link& l : link_) {
             if (!number(&n, 1024)) return false;
             for (uint32_t i = 0; i < n; i++) {
@@ -374,7 +374,7 @@ private:
         if (!number(&n, 1024)) return false;
         for (uint32_t i = 0; i < n; i++) {
             Thing t;
-            if (!take(&t.points, 4) || !number(&t.matrices, 1024) || !number(&t.kind, 4) || !take(&t.root, 4)) return false;
+            if (!take(&t.points, 4) || !number(&t.matrices, 1024) || !number(&t.kind, 6) || !take(&t.root, 4)) return false;
             for (auto& age : t.in) for (X& x : age) if (!place(&x)) return false;
             things_.push_back(t);
         }

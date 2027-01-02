@@ -87,7 +87,9 @@ struct State {
     Link link;
     Heading heading;
     Walk walk;                           // (HOS_HEADSET_TEST: which way he goes, against the camera's way, the picture's, and the stick the game got)
-    float camera_yaw = 0, game_stick[2]{};
+    Aim aim;
+    Steer steer;                         // (the game's own aim, to the player's)
+    float camera_yaw = 0, camera_up = 0, game_stick[2]{};
     std::atomic<float> stick{0};         // (the right one, to the right is more)
     std::atomic<bool> held{false};       // (ZL)
     gaze_state gaze{};                   // (the headset's thread)
@@ -95,14 +97,15 @@ struct State {
     Pose hands_head{{0, 0, 0}, {0, 0, 0, 1}};
     headset_hands pad{};                 // (what they came to last, and when; 0: none is switched on)
     std::atomic<uint64_t> pad_us{0};
-    std::atomic<bool> gestures{true}, menu{false}, put_away{false};
+    std::atomic<bool> gestures{true}, menu{false};
+    std::atomic<uint32_t> gear{0};       // (what they want with Link's: hands.h kTakeSword and the others)
     std::atomic<uint64_t> doing{0}, doing_us{0};   // (Link's state, and above it what he has drawn: one value, so both are of one moment)
     std::atomic<float> rumble{0};
+    std::atomic<uint64_t> buzz_us[2]{};  // (a knock in a hand: until then)
     float felt[2]{};
     uint64_t felt_us[2]{};
     Reach reach[2];                      // (that thread's: the hands as they are drawn, arms.h)
-    Stance::Hand drawn_hands[2];         // (the same for the game's thread, and the hand the sword is in)
-    int sword = 1;
+    Stance::Hand drawn_hands[2];         // (the same for the game's thread)
     std::atomic<uint64_t> arms_us{0};    // (when the world was drawn with them last)
 };
 uint64_t now_us() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -235,9 +238,11 @@ struct Diary {
     void tell(const char* name, const Hand& h, int sight, const Hands::Seen& seen, const Doing& d, const HandsPad& p, bool right, uint64_t now) {
         static int lines = 0;
         const bool closed = h.there && (h.buttons & kGrip), gone = h.there && !(h.tracked && h.seen);
-        if (lines < 400 && d.playing && closed && !grip)
+        const uint32_t gear = p.gear & (right ? kTakeShield | kStowShield | kStowAll : kTakeSword | kStowSword | kStowThing);
+        if (lines < 400 && d.playing && ((closed && !grip) || gear))
             lines++, ps5xr_log("%s hand closed %.2f beside, %.2f up, %.2f behind the eyes (sight %d, Link %#x, drawn %#x): %s", name, right ? seen.place[0] : -seen.place[0], seen.place[1], seen.place[2], sight, d.state, d.drawn,
-                               p.put_away ? "all put away" : p.buttons & kPadSquare ? "the sword" : p.buttons & kPadL2 ? "the shield" : p.buttons & kPadCross ? "takes hold" : "nothing");
+                               gear & kStowAll ? "all put away" : gear & kTakeSword ? "takes the sword" : gear & kStowSword ? "puts the sword back" : gear & kTakeShield ? "takes the shield" :
+                               gear & kStowShield ? "puts the shield back" : gear ? "puts back what it held" : p.buttons & kPadL2 ? "the shield is up" : p.buttons & kPadCross ? "takes hold" : "nothing");
         if (lines < 400 && seen.strikes > strikes) lines++, ps5xr_log("%s hand strikes, the blade at %.1f metres a second", name, seen.fast);
         if (gone && !lost) lost_at = now;
         if (lines < 400 && !gone && lost && h.there && now - lost_at > 200000)
@@ -277,15 +282,16 @@ void read_hands(State& s, const Centre& centre, bool good, const Tracking& t, ui
     const uint64_t doing = s.doing, said = s.doing_us, drawn = s.world_us;
     Doing d = doing_of(uint32_t(doing), uint32_t(doing >> 32));
     d.menu = s.menu, d.gestures = s.gestures;
+    d.free = own_eyes() && arms_wanted() && s.reach[0].hand.there;   // (the blade is where the hand is: host/oot_blade.h)
     d.playing = !d.menu && !d.notes && said && drawn && now - std::min(now, said) < 300000 && now - std::min(now, drawn) < 300000;   // (not in the game's menus, texts on the large screen and cutscenes)
     const HandsPad p = s.hands.update(h, s.hands_head, d, now);
     static Diary diary[2];
     for (int i = 0; i < 2; i++) diary[i].tell(i ? "right" : "left", h[i], sight[i], s.hands.seen(i), d, p, i == 1, now);
-    if (p.put_away) s.put_away = true;
+    s.gear |= p.gear;
     {
         std::lock_guard g(s.lock);
         for (int i = 0; i < 2; i++) s.drawn_hands[i] = s.reach[i].hand;
-        s.sword = s.hands.sword();
+        s.aim.update(s.drawn_hands, now);
         headset_hands& o = s.pad;
         o.buttons = p.buttons, o.l2 = p.l2, o.r2 = p.r2, o.motion = p.motion;
         std::copy(p.left, p.left + 2, o.left), std::copy(p.right, p.right + 2, o.right), std::copy(p.accel, p.accel + 3, o.accel), std::copy(p.gyro, p.gyro + 3, o.gyro);
@@ -293,7 +299,7 @@ void read_hands(State& s, const Centre& centre, bool good, const Tracking& t, ui
     if (p.present != (s.pad_us != 0)) ps5xr_log("%s", p.present ? "a Sense controller is switched on: it plays too" : "no Sense controller is switched on any more");
     s.pad_us = p.present ? now : 0;
     for (int i = 0; i < 2; i++) {   // (told again in time: the library ends each by itself)
-        const float how = h[i].there ? std::max(p.feel[i], float(s.rumble)) : 0;
+        const float how = h[i].there ? std::max({p.feel[i], float(s.rumble), now < s.buzz_us[i] ? .75f : 0.f}) : 0;
         if (how == s.felt[i] && (!(how > 0) || now - s.felt_us[i] < 60000)) continue;
         s.felt[i] = how, s.felt_us[i] = now;
         psvr2_haptic(i, how, .12f);
@@ -648,8 +654,8 @@ extern "C" int hos_headset_world(const float eye[3], const float at[3], float vi
     if (!s.active) return 0;
     Sample x{s.written + 1, now_us(), s.view, s.device};
     float own_eye[3], own_at[3];
-    s.camera_yaw = std::atan2(eye[0] - at[0], eye[2] - at[2]);
-    const bool first = s.first && s.link.at_us && x.at_us - s.link.at_us < 300000 && !s.link.aims;
+    s.camera_yaw = std::atan2(eye[0] - at[0], eye[2] - at[2]), s.camera_up = std::atan2(at[1] - eye[1], std::hypot(eye[0] - at[0], eye[2] - at[2]));
+    const bool first = s.first && s.link.at_us && x.at_us - s.link.at_us < 300000;   // (while he aims too: the game's camera is then its aim alone)
     if (first) {
         static const float forced = [] { const char* e = getenv("HOS_HEADSET_TURN"); return e && *e ? float(atof(e)) : -1.f; }();
         const float smooth = s.smooth, step = forced >= 0 ? forced : smooth > 0 ? 0.f : 30.f;
@@ -658,10 +664,18 @@ extern "C" int hos_headset_world(const float eye[3], const float at[3], float vi
     }
     if (!world_view(eye, at, x.t, x.view)) return 0;
     s.first_us = first ? x.at_us : 0;
-    x.arms = first && arms_wanted() && (s.drawn_hands[0].there || s.drawn_hands[1].there);
+    x.arms = first && arms_wanted();
     if (x.arms) {
-        x.stance = stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), x.sword = s.sword, x.drawn = doing_of(0, uint32_t(s.doing >> 32)).drawn;
+        x.stance = stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), x.drawn = doing_of(0, uint32_t(s.doing >> 32)).drawn;
         std::copy(s.link.place, s.link.place + 3, x.feet), s.arms_us = x.at_us;
+    }
+    if (first && s.link.aims && (doing_of(0, uint32_t(s.doing >> 32)).drawn & (kHeld | kRanged))) {   // (what he shoots or throws goes along it: world.comp draws it)
+        float from[3], way[3];
+        s.aim.ray(stance_of(own_eye, s.heading.yaw, x.t, s.drawn_hands, s.link.child), from, way), x.aims = true;
+        for (int i = 0; i < 3; i++) {
+            x.aim[i] = x.view[i * 4 + 3], x.aim[3 + i] = 0;
+            for (int k = 0; k < 3; k++) x.aim[i] += x.view[i * 4 + k] * from[k], x.aim[3 + i] += x.view[i * 4 + k] * way[k];
+        }
     }
     std::copy(x.view, x.view + 12, view);
     s.samples[++s.written % 16] = x;
@@ -691,12 +705,14 @@ extern "C" void hos_headset_stick(float* x, float* y, int) {
 }
 /// Whether Link's place is wanted (hos_headset_link), and the player's: his feet, a child or not, whether he aims
 extern "C" int hos_headset_first(void) { return (headset::state().first || headset::state().pad_us || headset::testing()) && headset::world_wanted() && headset::active(); }
-/// What he does, for the player's hands (host/headset_hooks.h); whether they put away what he has drawn: once; and the pad that they are (host/headset_hands.h)
+/// What he does, for the player's hands (host/headset_hooks.h); what they want with what he has drawn: once; and the pad that they are (host/headset_hands.h)
 extern "C" void hos_headset_doing(uint32_t state, uint32_t drawn) {
     headset::State& s = headset::state();
     s.doing = uint64_t(drawn) << 32 | state, s.doing_us = headset::now_us();
 }
-extern "C" int hos_headset_put_away(void) { return headset::state().put_away.exchange(false); }
+extern "C" uint32_t hos_headset_gear(void) { return headset::state().gear.exchange(0); }
+/// Whether the picture is from Link's eyes now
+extern "C" int hos_headset_eyes(void) { return headset::active() && headset::own_eyes(); }
 extern "C" int hos_headset_hands(headset_hands* h) {
     using namespace headset;
     State& s = state();
@@ -721,14 +737,58 @@ extern "C" void hos_headset_link(const float place[3], int child, int aims) {
                   degrees(to - std::atan2(v[8], v[10])), s.game_stick[0], s.game_stick[1]);
     }
 }
-/// The right stick (right and up are more): in first person it turns the player and the game does not get it. lock: ZL is held
+/// The player in the world at this moment, in first person; s.lock is held
+namespace headset {
+static Stance standing(State& s) {
+    float eye[3], at[3];
+    first_person(s.link, s.heading.yaw, eye, at);
+    return stance_of(eye, s.heading.yaw, s.view, s.drawn_hands, s.link.child);
+}
+}
+/// What the game's side gets of the player's hands then, and of what they aim at (host/headset_hooks.h)
+extern "C" int hos_headset_hold(int side, headset_hold* h) {
+    using namespace headset;
+    State& s = state();
+    if (!active() || !own_eyes() || !arms_wanted() || side < 0 || side > 1) return 0;
+    std::lock_guard g(s.lock);
+    const Pose& room = s.drawn_hands[side].at;
+    if (!s.active || !s.drawn_hands[side].there) return 0;
+    const Pose at = standing(s).hand[side].at;
+    std::copy(at.pos, at.pos + 3, h->pos), std::copy(at.quat, at.quat + 4, h->quat), std::copy(room.pos, room.pos + 3, h->room_pos), std::copy(room.quat, room.quat + 4, h->room_quat);
+    h->guard = s.pad.l2 > .3f;
+    return 1;
+}
+extern "C" int hos_headset_aim(float from[3], float way[3]) {
+    using namespace headset;
+    State& s = state();
+    if (!active() || !own_eyes()) return 0;
+    std::lock_guard g(s.lock);
+    if (!s.active) return 0;
+    s.aim.ray(standing(s), from, way);
+    return s.drawn_hands[0].there ? 2 : 1;
+}
+extern "C" int hos_headset_gestures(void) {
+    const headset::State& s = headset::state();
+    const uint64_t at = s.pad_us, now = headset::now_us();
+    return at && s.gestures && headset::active() && now - std::min(now, at) < 1000000;
+}
+extern "C" void hos_headset_buzz(int side) { if (side == 0 || side == 1) headset::state().buzz_us[side] = headset::now_us() + 50000; }
+/// The right stick (right and up are more): in first person it turns the player and the game does not get it, but while Link aims the one that brings its aim
+/// to the player's. lock: ZL is held
 extern "C" void hos_headset_look(float* x, float* y, int lock) {
     using namespace headset;
     State& s = state();
     const uint64_t at = s.first_us;
     const bool ours = at && active() && now_us() - at < 100000;
     s.stick = ours ? *x : 0.f, s.held = ours && lock;
-    if (ours) *x = *y = 0;
+    if (!ours) return;
+    *x = *y = 0;
+    std::lock_guard g(s.lock);
+    if (!s.link.aims) return;
+    float from[3], way[3], out[2];
+    s.aim.ray(standing(s), from, way);
+    const float is[2] = {-s.camera_yaw, s.camera_up}, want[2] = {-std::atan2(-way[0], -way[2]), std::asin(std::clamp(way[1], -1.f, 1.f))};
+    s.steer.step(is, want, now_us(), out), *x = out[0], *y = out[1];
 }
 /// host/ps5/win32_ps5.c hos_ps5_exit
 extern "C" void hos_headset_stop(void) { headset::stop(); }

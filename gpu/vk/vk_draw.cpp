@@ -10629,13 +10629,23 @@ static bool own_head(NvnState& s, const DrawArgs& d) {
 }
 /// (the same, with the player's hands in the picture) Whether a draw is of Link or of what he holds: 0 not, so as the game has it; 1 left out; 2 with the matrices in
 /// own_piece(). In the game's own picture alone: his shadow keeps the game's
+static int own_arms_not(int why, const DrawArgs& d, const NvnState& s, const Targets& at, const float* place) {   // (told a few times each: a piece that may be his, and is as the game has it)
+    static const char* const text[] = {"the picture is not the scene's", "no camera or place with it", "it is not where Link is", "nothing in his hands, or not by a camera we know"};
+    static std::atomic<uint32_t> told[4];
+    if (told[why].fetch_add(1, std::memory_order_relaxed) < 6)
+        logf("vk: headset: perhaps of Link, left to the game: %s (%llu bytes of points, %d indices, a picture of %ux%u, at %.2f %.2f %.2f, buffers of %llu and %llu)", text[why],
+             (unsigned long long)s.vbuf[0].size, (int)d.count, (unsigned)at.width, (unsigned)at.height, place[0], place[1], place[2], (unsigned long long)s.ubo[0][3].size, (unsigned long long)s.ubo[0][4].size);
+    return 0;
+}
 static int own_arms(NvnState& s, const DrawArgs& d) {
     const nvn_p_bind_buf &camera = s.ubo[0][0], &object = s.ubo[0][1];
     if (d.mesh || !d.indexed || d.indirect || !headset::arms_may(s.vbuf[0].size, s.ubo[0][3].size, s.ubo[0][4].size)) return 0;
     const Targets at = targets(s);
-    float place[3], view[0x130 / 4];   // (the camera's view-projection at 0x30 and its projection at 0x70, vk_temporal.cpp)
-    if (!temporal_scene_size(at.width, at.height) || !camera.addr || camera.size < sizeof view || !object.addr || object.size < 0x4c) return 0;
-    if (!ub_read(object.addr + 0x40, place, sizeof place) || !headset::is_link(place) || !ub_read(camera.addr, view, sizeof view)) return 0;
+    float place[3]{}, view[0x130 / 4];   // (the camera's view-projection at 0x30 and its projection at 0x70, vk_temporal.cpp)
+    if (!temporal_scene_size(at.width, at.height)) return own_arms_not(0, d, s, at, place);
+    if (!camera.addr || camera.size < sizeof view || !object.addr || object.size < 0x4c || !ub_read(object.addr + 0x40, place, sizeof place) || !ub_read(camera.addr, view, sizeof view))
+        return own_arms_not(1, d, s, at, place);
+    if (!headset::is_link(place)) return own_arms_not(2, d, s, at, place);
     OwnPiece& o = own_piece();
     for (const int at_buffer : {3, 4}) {
         const nvn_p_bind_buf& bones = s.ubo[0][at_buffer];
@@ -10646,8 +10656,9 @@ static int own_arms(NvnState& s, const DrawArgs& d) {
         o.piece = headset::arms_piece({s.vbuf[0].size, d.count, n, texture_frame_no(), view + 0x70 / 4, view + 0x30 / 4, place, game}, o.rows);
         if (o.piece.what == headset::Piece::None) return 1;
         if (o.piece.what == headset::Piece::Ours) { o.palette = bones.addr; return 2; }
+        if (o.piece.what == headset::Piece::Part) { o.palette = 0; return 2; }   // (his own forearms of it, with the game's matrices)
     }
-    return 0;
+    return own_arms_not(3, d, s, at, place);
 }
 /// That, for as long as the draw takes: what is read of its matrices meanwhile (the motion for the upscaler too) is ours, and nothing bound with them stands for the next draw
 struct OwnDraw {
@@ -10660,7 +10671,7 @@ struct OwnDraw {
         if (!ours) return;
         OwnPiece& o = own_piece();
         cb = &bound, cb->desc.valid = false, o.on = true;
-        own_pieces_now.fetch_add(1, std::memory_order_relaxed), ub_alter(o.palette, o.rows.data(), o.rows.size() * sizeof(float));
+        own_pieces_now.fetch_add(1, std::memory_order_relaxed), ub_alter(o.palette, o.rows.data(), o.palette ? o.rows.size() * sizeof(float) : 0);
     }
     ~OwnDraw() {
         if (!cb) return;

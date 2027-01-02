@@ -185,6 +185,16 @@ int main() {
     { Link l; l.place[0] = 3, l.place[1] = 10, l.place[2] = -7; float eye[3], at[3];
       first_person(l, 0, eye, at); assert(near(eye[0], 3) && near(eye[1], 11.25f) && near(eye[2], -7 - kFace) && near(at[2], eye[2] - 1) && near(at[0], 3) && near(at[1], eye[1]));
       l.child = false; first_person(l, 1.5707963f, eye, at); assert(near(eye[1], 11.6f) && near(eye[0], 3 - kFace) && near(at[0], eye[0] - 1) && near(at[2], eye[2]));
+      // what he shoots at: along the hand that holds the bow; over it from the other one, when that was at it as the trigger went down; without hands where the head looks
+      { Stance::Hand h[2]; Aim a; Stance s; float from[3], way[3]; uint64_t t = 1000000; s.head.pos[1] = 1.6f; a.ray(s, from, way); assert(near(from[1], 1.6f) && near(way[2], -1) && near(way[0], 0));
+        h[0].there = h[1].there = true; h[0].at.pos[2] = -.5f, h[1].at.pos[0] = .4f; const float q = std::sqrt(.5f); h[0].at.quat[0] = q, h[0].at.quat[3] = q;   // (the thumb up)
+        const auto go = [&](float trigger) { h[1].trigger = trigger, t += 100000, a.update(h, t), s.hand[0] = h[0], s.hand[1] = h[1], a.ray(s, from, way); };
+        go(0); assert(near(from[2], -.5f) && near(way[0], 0) && near(way[1], 0) && near(way[2], -1)); go(1); assert(near(way[2], -1)); go(0), go(0), go(0), go(0);   // (the other hand far from it: one hand aims)
+        h[1].at.pos[0] = .02f, h[1].at.pos[2] = -.45f; go(1); assert(near(way[2], -1)); h[1].at.pos[0] = .3f, h[1].at.pos[2] = -.1f; go(1); assert(near(way[0], -.6f) && near(way[2], -.8f)); go(0); assert(near(way[0], -.6f)); go(0), go(0), go(0), go(0); assert(near(way[0], 0));   // (let go: as it was for the shot, then again the one)
+        h[0].there = false; go(0); assert(near(from[1], 1.6f)); }
+      // the game's own aim follows by its stick: to the right and up is more, none when it is there; where it goes the other way (an option of the game's), so does the stick
+      for (const float other : {1.f, -1.f}) { Steer s; uint64_t t = 1; float is[2] = {3.f, .2f}, out[2]; const float want[2] = {-2.9f, -.3f};
+        for (int i = 0; i < 200; i++) { s.step(is, want, t += 16667, out); if (!i) assert(out[0] > 0 && out[1] < 0); is[0] += out[0] * .03f, is[1] += other * out[1] * .03f; } assert(std::fabs(std::remainder(is[0] - want[0], 6.2831853f)) < .04f && std::fabs(is[1] - want[1]) < .04f && !out[0] && !out[1]); }
       float v[12]; assert(world_view(eye, at, head(0, 0, 0, 0, 0), v)); const float ahead[3] = {eye[0] - 5, eye[1], eye[2]}; seen(v, ahead, r); assert(near(r[0], 0) && near(r[1], 0) && near(r[2], -5)); }
     // his face, eyes and hair hang before the eyes there: known by how many bytes of points they have, and by standing where he does
     assert(head_points(2912496) && head_points(1577752) && head_points(229440) && head_points(207360) && !head_points(0) && !head_points(207361));
@@ -316,7 +326,11 @@ extern "C" void hos_headset_look(float* x, float* y, int lock);
 extern "C" int hos_headset_hands(struct headset_hands* h);
 namespace headset { bool first_arms(); bool arms_load(const char*) { return true; } void arms_report() {} }
 extern "C" void hos_headset_doing(uint32_t state, uint32_t drawn);
-extern "C" int hos_headset_put_away(void);
+extern "C" uint32_t hos_headset_gear(void);
+extern "C" int hos_headset_eyes(void);
+extern "C" int hos_headset_hold(int side, struct headset_hold* h);
+extern "C" int hos_headset_aim(float from[3], float way[3]);
+extern "C" void hos_headset_buzz(int side);
 extern "C" void hos_headset_rumble(float how);
 static psvr2_controller sense[2]; static std::mutex sense_lock; static std::atomic<int> polls{0}, recentre{0}; static std::atomic<float> shaken[2];
 static void holds(int side, uint32_t buttons, float x, float y, float z, int sight = 9) {   // (from the head, the way the player looked ahead: .1 to the left)
@@ -432,10 +446,18 @@ int main(int argc, char**) {
                 go(0); const float there = way(); headset::turning(0); go(0), go(.9f); assert(std::fabs(there - way() - .5235988f) < .02f);
                 go(0), go(-.9f), go(0);
             }
-            hos_headset_link(feet, 1, 1); assert(hos_headset_world(cam, link, m) && std::fabs(at(0) - 5) < .1f);     // (aiming: the game's own camera, and its stick)
-            assert(!headset::own_eyes());   // (and Link is whole again)
-            sx = .9f; hos_headset_look(&sx, &sy, 0); assert(sx == .9f);
-            headset::first_person(false); hos_headset_link(feet, 1, 0); assert(!hos_headset_first() && hos_headset_world(cam, link, m) && std::fabs(at(0) - 5) < .1f);
+            // aiming: still from Link's eyes. The game's own aim is steered to where the player aims (no hand here: where they look), and their stick turns them as before
+            {
+                const auto way = [&] { return std::atan2(m[8], m[10]); }; const auto aim = [&](float stick) { sx = stick, sy = 0; hos_headset_look(&sx, &sy, 0); hos_headset_link(feet, 1, 1); assert(hos_headset_world(cam, link, m)); };
+                aim(0), aim(0); assert(std::fabs(at(0) - 50) < .1f && headset::own_eyes() && hos_headset_eyes()); const float there = way();
+                aim(.9f), aim(0); assert(std::fabs(there - way() - .5235988f) < .02f && sx > .2f && std::fabs(sy) < .01f);   // (the game looks to 0: to the right of that)
+                float from[3], to[3]; assert(hos_headset_aim(from, to) && std::fabs(from[0] - 50) < .2f && std::fabs(from[1] - 21.25f) < .1f && std::fabs(std::atan2(-to[0], -to[2]) - way()) < .02f && std::fabs(to[1]) < .02f);
+                headset_hold h; assert(!hos_headset_hold(0, &h));
+                aim(0), aim(-.9f), aim(0), aim(-.9f), aim(0); assert(sx < -.2f);
+                aim(.9f), aim(0);
+            }
+            headset::first_person(false); hos_headset_link(feet, 1, 0); { float from[3], to[3]; assert(hos_headset_world(cam, link, m) && !hos_headset_aim(from, to) && !hos_headset_eyes()); } sx = .9f; hos_headset_look(&sx, &sy, 0); assert(sx == .9f);
+            hos_headset_link(feet, 1, 0); assert(!hos_headset_first() && hos_headset_world(cam, link, m) && std::fabs(at(0) - 5) < .1f);
         }
         // the Sense controllers: the game's pad, and what the player's hands do
         {
@@ -444,12 +466,15 @@ int main(int argc, char**) {
             holds(1, PSVR2_BTN_A, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadCross; }));
             assert(hos_headset_first());   // (what Link does is asked for in third person too, for the hands)
             holds(1, PSVR2_BTN_GRIP, .25f, -.5f, -.1f); assert(soon([&] { return hos_headset_hands(&p) && p.buttons == headset::kPadR1; }));   // (no world: R1)
-            holds(1, 0, .2f, -.08f, .12f), holds(0, 0, -.25f, -.5f, -.3f); assert(play(0, 0, [&] { return !p.buttons; })); for (int i = 0; i < 20; i++) play(0, 0, [] { return true; }), std::this_thread::sleep_for(4ms);
-            holds(1, PSVR2_BTN_GRIP, .2f, -.08f, .12f, 3); assert(play(0, 0, [&] { return p.buttons == headset::kPadSquare && shaken[1] > 0; })); assert(!hos_headset_put_away() && shaken[0] == 0); for (int i = 0; i < 75; i++) play(0, 0, [] { return true; }), std::this_thread::sleep_for(4ms);
-            holds(1, 0, .2f, -.08f, .12f); assert(play(0x408, 0x11, [&] { return !p.buttons && shaken[1] == 0; })); for (int i = 0; i < 20; i++) play(0x408, 0x11, [] { return true; }), std::this_thread::sleep_for(4ms);   // (seen open again, or the next press is none)
-            holds(1, PSVR2_BTN_GRIP, .2f, -.08f, .12f); assert(play(0x408, 0x11, [] { return hos_headset_put_away() == 1; })); assert(!hos_headset_put_away());
-            holds(1, 0, .25f, -.5f, -.3f), holds(0, PSVR2_BTN_GRIP, -.25f, -.5f, -.3f); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL2 && p.l2 == 1; }));
-            headset::hands(false, false); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL1 && p.l2 == 0; })); headset::hands(true, false);   // (gestures off: a pad)
+            // behind the back the left hand takes the sword and puts it back, the right one the shield; in front the shield's hand raises it
+            const auto hold = [&](int side, uint32_t buttons, bool back, uint32_t drawn) { const float x = side ? 1.f : -1.f; if (back) holds(side, buttons, .2f * x, -.08f, .12f); else holds(side, buttons, .25f * x, -.5f, -.3f); for (int i = 0; i < 20; i++) play(0, drawn, [] { return true; }), std::this_thread::sleep_for(4ms); };
+            for (int side = 0; side < 2; side++) for (uint32_t drawn : {0u, 0x11u}) {
+                hold(1 - side, 0, false, drawn), hold(side, 0, true, drawn); hos_headset_gear(); holds(side, PSVR2_BTN_GRIP, side ? .2f : -.2f, -.08f, .12f, 3); uint32_t got = 0;
+                assert(play(0, drawn, [&] { got |= hos_headset_gear(); return got && shaken[side] > 0; })); assert(got == (side ? drawn ? 8u : 4u : drawn ? 2u : 1u)); if (side && !drawn) for (int i = 0; i < 70; i++) play(0, drawn, [] { return true; }), std::this_thread::sleep_for(4ms);   // (out of sight for a while)
+                hold(side, PSVR2_BTN_GRIP, true, drawn); assert(!hos_headset_gear() && !p.buttons); hold(side, 0, true, drawn);
+            }
+            hold(0, 0, false, 0x11), hold(1, 0, false, 0x11); holds(1, PSVR2_BTN_GRIP, .25f, -.5f, -.3f); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadL2 && p.l2 == 1; }));
+            headset::hands(false, false); assert(play(0x410, 0x11, [&] { return p.buttons == headset::kPadR1 && p.l2 == 0; })); headset::hands(true, false); hold(1, 0, false, 0x11);   // (gestures off: a pad)
             // the ocarina waits for its notes: L1 and R1 are two of them, whatever a hand does
             const auto a_while = [&](uint32_t drawn) { for (int i = 0; i < 20; i++) play(0, drawn, [] { return true; }), std::this_thread::sleep_for(4ms); };
             constexpr uint32_t notes = 1u << 31;
@@ -460,16 +485,26 @@ int main(int argc, char**) {
             // the game's rumble is felt in both hands, and ends; and the held Options button puts the picture in front again
             hos_headset_rumble(.5f); assert(soon([] { return shaken[0] == .5f && shaken[1] == .5f; })); hos_headset_rumble(0); assert(soon([] { return shaken[0] == 0 && shaken[1] == 0; }));
             yaw = .3f, recentre = 1; assert(soon([] { draw(); return std::fabs(turned) < .01f; })); yaw = .1f, recentre = 1; assert(soon([] { draw(); return std::fabs(turned) < .01f; }));
-            // from Link's eyes the player's hands are in the world with the picture's camera, each at its grip; behind Link, aiming or without a hand they are not
+            // from Link's eyes the player's hands are in the world with the picture's camera, each at its grip, also while he aims; behind Link they are not
             {
                 holds(1, 0, .25f, -.5f, -.3f), holds(0, 0, -.25f, -.5f, -.3f); headset::Sample s; const auto newest = [&] { float cam_m[12]; assert(hos_headset_world(cam, link, cam_m)); float vp[16]{}; for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) for (int j = 0; j < 4; j++) vp[i * 4 + k] += P[i * 4 + j] * (j < 3 ? cam_m[j * 4 + k] : float(k == 3)); return headset::find(P, vp, &s); };
                 assert(play(0x408, 0x11, [&] { return newest() && s.id; })); assert(!s.arms && !headset::first_arms());
-                headset::first_person(true); assert(play(0x408, 0x11, [&] { return newest() && s.arms && s.stance.hand[0].there && s.stance.hand[1].there; })); assert(headset::first_arms() && s.drawn == 0x11 && s.sword == 1 && s.stance.age == 0 && s.feet[0] == 50);
+                headset::first_person(true); assert(play(0x408, 0x11, [&] { return newest() && s.arms && s.stance.hand[0].there && s.stance.hand[1].there; })); assert(headset::first_arms() && s.drawn == 0x11 && s.stance.age == 0 && s.feet[0] == 50);
                 const float* head = s.stance.head.pos; const float* r = s.stance.hand[1].at.pos; float e[3]; for (int k = 0; k < 3; k++) e[k] = -(s.view[k] * s.view[3] + s.view[4 + k] * s.view[7] + s.view[8 + k] * s.view[11]);
                 for (int k = 0; k < 3; k++) assert(std::fabs(head[k] - e[k]) < 1e-3f); float in[3]{}; for (int row = 0; row < 3; row++) for (int k = 0; k < 3; k++) in[row] += s.view[row * 4 + k] * (r[k] - e[k]); assert(std::fabs(in[0] - .25f) < .06f && std::fabs(in[1] + .5f) < .02f && std::fabs(in[2] + .3f) < .06f);
                 const float front[3] = {0, 0, -1}; float d[3]; headset::rotate(s.stance.hand[1].at.quat, front, d); assert(std::fabs(d[1] - .53f) < .01f);
-                hos_headset_link(feet, 1, 1); float cam_m[12]; assert(hos_headset_world(cam, link, cam_m)); assert(soon([] { return !headset::first_arms(); })); hos_headset_link(feet, 0, 0); assert(play(0, 0, [&] { return newest() && s.arms; }));
-                off(0), off(1); assert(soon([&] { hos_headset_link(feet, 1, 0); return newest() && !s.arms; })); headset::first_person(false); holds(1, 0, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) != 0; }));
+                // what the game's side gets of a hand: where it is in the world and in the room, and whether the shield is raised; and its aim: along the knuckles of the left one, forward with the thumb up
+                headset_hold g; assert(hos_headset_hold(1, &g) && !g.guard && std::fabs(g.pos[0] - r[0]) < .05f && std::fabs(g.pos[1] - r[1]) < .05f && std::fabs(g.room_pos[0] - .25f) < .06f && std::fabs(g.room_pos[2] + .3f) < .06f);
+                holds(1, PSVR2_BTN_GRIP, .25f, -.5f, -.3f); assert(play(0x410, 0x11, [&] { return newest() && hos_headset_hold(1, &g) && g.guard; })); holds(1, 0, .25f, -.5f, -.3f);
+                float from[3], way[3]; const float knuckles[3] = {0, -1, 0}; assert(hos_headset_aim(from, way) && hos_headset_hold(0, &g)); headset::rotate(g.quat, knuckles, d); for (int k = 0; k < 3; k++) assert(std::fabs(way[k] - d[k]) < .02f && std::fabs(from[k] - g.pos[k]) < .02f);
+                hos_headset_buzz(0); assert(soon([] { return shaken[0] > .5f; }) && shaken[1] == 0); assert(soon([] { return shaken[0] == 0; }));
+                hos_headset_link(feet, 1, 1); float cam_m[12]; assert(hos_headset_world(cam, link, cam_m) && newest() && s.arms && headset::first_arms() && s.stance.age == 0 && !s.aims);
+                // while he aims with something the picture's sample has the aim, in its own camera: for the dots
+                hos_headset_doing(0x2000446, 8); hos_headset_link(feet, 1, 1); assert(hos_headset_world(cam, link, cam_m) && newest() && s.aims && hos_headset_aim(from, way));
+                for (int row = 0; row < 3; row++) { float a = s.view[row * 4 + 3], b = 0; for (int k = 0; k < 3; k++) a += s.view[row * 4 + k] * from[k], b += s.view[row * 4 + k] * way[k]; assert(std::fabs(s.aim[row] - a) < .03f && std::fabs(s.aim[3 + row] - b) < .03f); }
+                hos_headset_doing(0x408, 0x11); hos_headset_link(feet, 1, 1); assert(hos_headset_world(cam, link, cam_m) && newest() && !s.aims); hos_headset_link(feet, 0, 0); assert(newest() && s.arms && s.stance.age == 1);
+                // no controller is switched on: his own forearms, and nothing else of him
+                off(0), off(1); assert(soon([&] { hos_headset_link(feet, 1, 0); return newest() && s.arms && !s.stance.hand[0].there && !s.stance.hand[1].there; })); assert(!hos_headset_hold(0, &g)); headset::first_person(false); assert(soon([] { return !headset::first_arms(); })); holds(1, 0, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) != 0; }));
             }
             off(0), off(1); assert(soon([&] { return !hos_headset_hands(&p); }) && !hos_headset_first());
             holds(1, PSVR2_BTN_A, .25f, -.5f, -.3f); assert(soon([&] { return hos_headset_hands(&p) != 0; }));   // (and it stays on, for the headset taken off below)
@@ -688,6 +723,8 @@ def own_arms():
     assert ask.index('headset::arms_may(') < ask.index('temporal_scene_size(') < ask.index('headset::is_link(') < ask.index('headset::arms_piece(')
     assert draw.index('own_head(s, d)') < draw.index('own.begin(s, d, cb)') < draw.index('draw_run_next(') and 'if (own.gone) return;' in draw and re.search(r'if \(DrawRun& draw_run = run_of_thread\(\); !own\.ours && \(draw_run\.on', draw)
     assert re.search(r'if \(!own\.ours && !d\.mesh && !d\.indirect [^\n]*\{\n(?:[^\n]*\n){1,3}?\s+draw_run_begin\(', draw) and draw.index('own.ours && own_piece().piece.kept') < draw.index('bind_index(cmd, ib.buffer, ib.offset, itype);', draw.index('} else if (d.indexed) {'))
+    # without the player's hands his own forearms are drawn, as the game moves them, and never the whole of him; a piece of his that is not taken is told, with why
+    assert re.search(r'Piece::Part\) \{ o\.palette = 0; return 2; \}', ask) and ask.count('own_arms_not(') == 4
     scope = between(text, 'struct OwnDraw {', '\n};\n'); ends = scope[scope.index('~OwnDraw()'):]; assert 'ub_alter(0, nullptr, 0)' in ends and 'desc.valid = false' in ends and 'desc.valid = false' in scope[:scope.index('~OwnDraw()')] + scope[scope.index('void begin('):]
     assert bank.index('own_pieces_now.load(') < bank.index('ub_overlay(u.addr') and 'motion_thread_now && !here &&' in between(text, 'static bool motion_later(', '\n}\n')
     read = between((ROOT / 'gpu/vk/vk_replay.cpp').read_text(), '\nbool ub_read(', '\n}\n'); assert read.index('ub_altered_now.load(') < read.index('ub_word_hit(')
@@ -746,7 +783,10 @@ def main():
     host(cxx)
     said = run(cxx, SESSION, ROOT / 'gpu/headset/session.cpp', defines=('-DHYRULE_HEADSET', '-DHEADSET_TEST_USB'), env={'HEADSET_LOG': '1'})
     # what the hands did is in the log, for a play test: where a hand was as its button closed and what came of it, and how long the cameras did not see one
-    assert re.search(r"right hand closed 0\.\d\d beside, -0\.0\d up, 0\.\d\d behind the eyes \(sight 3, Link 0, drawn 0\): the sword", said) and ': all put away' in said and re.search(r'left hand closed .*: the shield', said), said[-3000:]
+    for how in (r'left hand closed 0\.\d\d beside, -0\.0\d up, 0\.\d\d behind the eyes \(sight 3, Link 0, drawn 0\): takes the sword', r'left hand closed .*drawn 0x11\): puts the sword back', r'right hand closed .*drawn 0\): takes the shield',
+                r'right hand closed .*drawn 0x11\): puts the shield back', r'right hand closed .*: the shield is up'):
+        assert re.search(how, said), (how, said[-3000:])
+    assert not re.search(r'right hand closed .* the sword', said) and not re.search(r'left hand closed .* the shield', said), said[-3000:]
     assert re.search(r'right hand out of sight for \d+\.\d s from 0\.\d+ beside', said), said[-3000:]
     renderer()
     one_build()

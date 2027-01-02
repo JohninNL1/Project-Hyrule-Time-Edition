@@ -141,7 +141,7 @@ def patch_calls():
             return set()
         with open(path, encoding="utf-8") as f:
             return set(re.findall(r"\bhos_\w+", f.read()))
-    others = set().union(*(named(m) for m in ("oot_wide", "oot_fov", "oot_shadow", "oot_jitter", "oot_site_fixes", "entry_hooks",
+    others = set().union(*(named(m) for m in ("oot_wide", "oot_fov", "oot_shadow", "oot_jitter", "oot_headset", "oot_site_fixes", "entry_hooks",
                                               "lift_fixes", "poll", "fastfp", "fastvec", "vecfp", "fpxkeep", "scalarfp", "cmpflags")))
     return sorted(named("oot_patches") - others - set(re.findall(r"\bhos_\w+", getattr(oot_patches, "CO_DECL", ""))))
 

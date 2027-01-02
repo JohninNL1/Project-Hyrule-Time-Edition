@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What becomes of each piece of Link, and of what he holds, in a picture drawn from his eyes with the player's hands in it (arms.h). The renderer asks for
+// What becomes of each piece of Link, and of what he holds, in a picture drawn from his eyes (arms.h). The renderer asks for
 // each draw that may be one (gpu/vk/vk_draw.cpp own_arms). All passes of a frame get the same place of the hands: one is measured against the depth of another.
 #ifdef HYRULE_HEADSET
 #include "arms.h"
+#include "hands.h"
 #include "world.h"
 
 #include <atomic>
@@ -12,7 +13,7 @@
 extern "C" void ps5xr_log(const char* fmt, ...);
 
 namespace headset {
-bool first_arms();   // (session.cpp: a picture with the player's hands in it was asked for a moment ago)
+bool first_arms();   // (session.cpp: a picture from Link's eyes was asked for a moment ago)
 
 namespace {
 struct Placed { uint64_t frame = ~0ull, serial = 0; float camera[16]{}; Sample sample; Posed posed; };
@@ -74,32 +75,39 @@ Piece arms_piece(const PieceAsked& a, std::vector<float>& rows) {
     std::lock_guard g(t.lock);
     const bool his = t.arms.his(a.matrices);
     const Arms::Thing* thing = his ? nullptr : t.arms.thing(a.points, a.matrices);
-    if (!his && (!thing || (thing->kind != Arms::Worn && a.matrices > kThingRows))) return {};
+    const bool worn = thing && (thing->kind == Arms::Worn || thing->kind == Arms::Ocarina);
+    if (!his && (!thing || (!worn && a.matrices > kThingRows))) return {};
     const Placed* p = placed_for(t, a);
     if (!p || !p->sample.arms) return {};
     const Sample& s = p->sample;
+    const bool hands = s.stance.hand[0].there || s.stance.hand[1].there;   // (none: a DualSense. Then his own are seen, as the game moves them)
     if (his) {
         const Arms::Mesh* m = t.arms.mesh(a.points, a.count, a.matrices, s.stance.age);
         if (!m && std::find(t.told.begin(), t.told.end(), a.points ^ uint64_t(a.count) << 32) == t.told.end() && t.told.size() < 40) {
             t.told.push_back(a.points ^ uint64_t(a.count) << 32);
             ps5xr_log("a piece of Link's the file has not, left out: %llu bytes of points, %d indices, %u matrices", (unsigned long long)a.points, a.count, a.matrices);
         }
+        if (!hands && m && m->kept) return rows.clear(), t.n.arms++, Piece{Piece::Part, m->first, m->kept, p->serial};
         rows.resize(size_t(a.matrices) * 12);
         if (!m || !m->kept || !t.arms.write(p->posed, m->model, a.place, rows.data(), a.matrices)) { t.n.gone += m != nullptr, t.n.other += !m; return {Piece::None}; }
         t.n.arms++;
         return {Piece::Ours, m->first, m->kept, p->serial};
     }
-    if (thing->kind != Arms::Worn) {   // (near him: not one in a shop, or on the ground)
+    const bool shield = thing->kind == Arms::Shield, item = thing->kind == Arms::Held || thing->kind == Arms::Ranged;
+    const uint32_t bit = shield ? kShield : thing->kind == Arms::Sword ? kSword : thing->kind == Arms::Held ? kHeld : thing->kind == Arms::Ranged ? kRanged : thing->kind == Arms::Ocarina ? kNotes : 0;
+    bool shown = s.drawn & bit;
+    if (a.matrices <= kThingRows) {   // (near him: not one in a shop, or on the ground. What is drawn is at the end of the player's arm)
         const float* m = a.palette + 12 * (uint32_t(thing->root) < a.matrices ? thing->root : 0);
+        const float most = shown ? 1.4f : .9f;
         float d[3];
         for (int i = 0; i < 3; i++) d[i] = m[i * 4 + 3] + a.place[i] - s.feet[i];
-        if (!(d[0] * d[0] + d[2] * d[2] < .9f * .9f) || !(d[1] > -.4f && d[1] < 2.4f)) return {};
+        if (!(d[0] * d[0] + d[2] * d[2] < most * most) || !(d[1] > -.4f && d[1] < 2.4f)) return {};
     }
-    const bool shield = thing->kind == Arms::Shield, item = thing->kind == Arms::Held;
-    if (item && !(s.drawn & 2)) return {};
-    const bool shown = item || (shield ? (s.drawn & 16) && !(s.stance.age == 0 && a.points == 138320) : thing->kind == Arms::Sword && (s.drawn & 1));   // (the Hylian Shield stays on the child's back: he crouches under it)
+    if (item && !shown) return {};
+    if (shield && s.stance.age == 0 && a.points == 138320) shown = false;   // (the Hylian Shield stays on the child's back: he crouches under it)
+    if (shown && (!hands || thing->kind == Arms::Ocarina)) return t.n.held++, Piece{};
     rows.resize(size_t(a.matrices) * 12);
-    if (!shown || !t.arms.put(p->posed, *thing, shield ? 1 - s.sword : s.sword, a.place, a.palette, rows.data(), a.matrices)) { t.n.gone++; return {Piece::None}; }
+    if (!shown || !t.arms.put(p->posed, *thing, shield ? 1 : 0, a.place, a.palette, rows.data(), a.matrices)) { t.n.gone++; return {Piece::None}; }   // (the shield in his right hand, all else in his left one)
     t.n.held++;
     return {Piece::Ours, 0, 0, p->serial};
 }

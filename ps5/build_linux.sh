@@ -103,7 +103,7 @@ step "the game's program: read out of the .nup and translated to C (5 to 15 minu
 lift_files=(nx2/lift.py nx2/scalarfp.py nx2/cmpflags.py nx2/fastvec.py nx2/guest_locals.py nx2/vecfp.py nx2/fastfp.py nx2/fpxkeep.py nx2/ran_funcs.txt
     nx2/oot_site_fixes.py nx2/oot_patches.py nx2/split_hot.py ps5/profiles/hot_funcs_hyrule_v3.txt nx2/lift_guard.py nx2/lift_guard.txt
     nx2/adr_entries.py nx2/chunks.py nx2/entry_hooks.py nx2/image.py nx2/insn.py nx2/kit.py nx2/lift_fixes.py nx2/lifted_c.py nx2/nso2.py
-    nx2/oot_fov.py nx2/oot_jitter.py nx2/oot_shadow.py nx2/oot_wide.py nx2/poll.py nx2/standalone.py nx2/suyu_rt_fixes.py
+    nx2/oot_fov.py nx2/oot_headset.py nx2/oot_jitter.py nx2/oot_shadow.py nx2/oot_wide.py nx2/poll.py nx2/standalone.py nx2/suyu_rt_fixes.py
     nx2/whole_write.py third_party/a64-kit/hos/nx_image.py third_party/a64-kit/lift/a64_lift.py third_party/a64-kit/lift/a64_rtgen.py
     third_party/a64-kit/lift/a64emit.cpp third_party/a64-kit/lift/a64emit.py third_party/a64-kit/lift/build_emit.py
     third_party/a64-kit/lift/suyu/arm64_to_c.h third_party/a64-kit/tools/nso.py third_party/a64-kit/tools/toolchain.py)

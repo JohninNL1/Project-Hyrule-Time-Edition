@@ -182,7 +182,7 @@ void turning(float smooth);
 void hands(bool gestures, bool menu);
 /// The player asked for the other view, both sticks held (once for each time)
 bool view_asked();
-/// Whether the world is drawn from Link's eyes at this moment (not while he aims or in a cutscene), and whether something that stands at `place` is his.
+/// Whether the world is drawn from Link's eyes at this moment (not in a cutscene), and whether something that stands at `place` is his.
 /// The renderer's: any thread, at every draw
 bool own_eyes();
 bool is_link(const float place[3]);

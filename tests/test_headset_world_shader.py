@@ -43,6 +43,7 @@ static uint half_of(float v) {   // (a half float's bits)
     const uint bits = v == 0 ? 0 : e < -13 ? (uint)lrintf(ldexpf(fabsf(v), 24)) : (uint)((e + 13) << 10) + (uint)lrintf(ldexpf(m, 11)) ;
     return bits | (v < 0 ? 0x8000u : 0u);
 }
+static float length(vec3 v) { return sqrtf(dot(v, v)); }
 static uint packHalf2x16(vec2 v) { return half_of(v.x) | half_of(v.y) << 16; }
 static long reads = 0;   // (what a pass looks up)
 template <class I> static auto read_texelFetch(const I& i, ivec2 p, int l) { reads++; return texelFetch(i, p, l); }
@@ -89,6 +90,7 @@ static vec3 eye_at(int e) { return cam + (vec3){at_now.eye[e][0], at_now.eye[e][
 static vec3 toward(vec2 t) { const float v[3] = {t.x, t.y, -1}; float d[3]; headset::rotate(at_now.q[0], v, d); return (vec3){d[0], d[1], d[2]}; }
 struct Images { image2D depth, motion, nearness, moves, tiles, before[2], after[2], fit, layer, eyes, moved, near_[2], moves_[2]; uimage2D keys; } g;
 static headset::Lens lens;
+static headset::Sample aimed;   // (what the player aims along)
 static float look_at[4] = {0, 0, 0, -1}, sharp = 0;   // (sharp everywhere, and not sharpened)
 static float encode(float v) { return v <= .0031308f ? 12.92f * v : 1.055f * powf(v, 1 / 2.4f) - .055f; }
 static void picture(int what, int k, float moved = 0) {
@@ -111,6 +113,7 @@ static void eyes(int k) {
     if (!g.layer.w) g.layer.make(PW, PH, mk_vec4(0.0f, 0.0f, 0.0f, 1.0f));
     g.eyes.make(2 * EW, EH, mk_vec4(-1.0f));
     headset::Eyes e = headset::eyes_of(now_(), at_now, headset::Follow{}, float(PH) / PW, look_at, sharp);
+    headset::aim_seen(aimed, aimed, 1, e);
     e.size[0] = EW, e.size[1] = EH, e.render[0] = RW, e.render[1] = RH;
     static_assert(sizeof e == sizeof EYES::pc); memcpy(&EYES::pc, &e, sizeof e);
     EYES::scene = &g.before[k], EYES::nearness = &g.nearness, EYES::tiles = &g.tiles, EYES::layer = &g.layer, EYES::before = &g.before[k], EYES::between = &g.moves, EYES::eyes = &g.eyes;
@@ -233,6 +236,29 @@ int main() {
     CHECK(g.eyes(20, EH / 2).x < .01f && g.eyes(20, EH / 2).y < .01f && g.eyes(2 * EW - 20, EH / 2).y > .05f);
     for (float yaw : {1.6f, 3.1f, -1.6f}) { at_now = now_(yaw, .3f); eyes(0); for (const vec4& v : g.eyes.at) for (int k = 0; k < 4; k++) CHECK(v[k] >= 0 && v[k] <= 1); }
     at_now = now_();
+    // what the player aims along: dots from the hand away, for each eye where they are, each until something is before it; nothing else changes
+    {
+        static image2D without; box_z = 2, picture(BOX | FLOOR, 0), at_now = now_(.05f, .02f, .03f, .01f, 0), eyes(0), without = g.eyes;
+        for (const float side : {-1.2f, .1f}) {   // (beside the box, and into it)
+            const vec3 from = {side, -.2f, -.3f}, to = {side, 0, -2.2f}; const float l = length(to - from); const vec3 way = (to - from) / l;
+            aimed.aims = true; for (int k = 0; k < 3; k++) aimed.aim[k] = from[k], aimed.aim[3 + k] = way[k];
+            eyes(0); int seen = 0, hidden = 0, other = 0; static image2D left; left = g.eyes;
+            float far = 1.5f; for (int i = 0; i < 7; i++, far *= 1.6f) for (int e = 0; e < 2; e++) {
+                const vec3 p = from + way * far, d = p - eye_at(e); const float back[4] = {-at_now.q[0][0], -at_now.q[0][1], -at_now.q[0][2], at_now.q[0][3]}, v[3] = {d.x, d.y, d.z}; float r[3]; headset::rotate(back, v, r);
+                const float tx = r[0] / -r[2], ty = r[1] / -r[2]; const int x = int((tx + (e ? kIn : kOut)) / (kIn + kOut) * EW), y = int((kUp - ty) / (2 * kUp) * EH);
+                if (x < 8 || x >= EW - 8 || y < 8 || y >= EH - 8) continue;
+                const Hit h = look(BOX | FLOOR, eye_at(e), d); const vec3 o = g.eyes(e * EW + x, y).xyz; const bool dot_there = o.x > .9f && o.y > .8f && o.z < .7f;
+                if (fabsf(h.z + p.z) < .15f) continue;   // (just at it: either)
+                if (-p.z < h.z) seen++, other += !dot_there; else hidden++, other += dot_there;
+                for (int b = -8; b <= 8; b++) for (int a = -8; a <= 8; a++) left(e * EW + x + a, y + b) = without(e * EW + x + a, y + b);
+            }
+            int beside = 0; for (size_t i = 0; i < left.at.size(); i++) beside += left.at[i].x != without.at[i].x || left.at[i].y != without.at[i].y;
+            printf("an aim at %.1f                 %d dots seen, %d behind something, %d of them wrong; %d px beside them not as without\n", side, seen, hidden, other, beside);
+            CHECK(!other && !beside && seen >= 2 && (side < 0 ? seen >= 6 : hidden >= 4));
+        }
+        aimed.aims = false, eyes(0); for (size_t i = 0; i < without.at.size(); i++) CHECK(g.eyes.at[i].x == without.at[i].x);
+        at_now = now_();
+    }
     // sharp where the eyes look: there as sharp everywhere, elsewhere as right but made of far fewer looks
     {
         static image2D all; long full = 0; box_z = .8f; at_now = now_(.05f, 0, .01f), picture(BOX | FLOOR, 0);

@@ -66,16 +66,17 @@ inline constexpr Action playing[] = {
     {"Sword", "Square", "Takes the sword and strikes. Your hands can do it too: see Your hands.", {square}},
     {"Lock on and shield", "L2", "Hold it to keep facing what is in front of you, with the shield up.", {l2}},
     {"Jump", "Triangle", "Link jumps. The game's own option Swap Jump Controls trades this button with Circle.", {triangle}},
-    {"Put away", "Circle", "Puts away what Link holds, and cancels.", {circle}},
+    {"Put away", "Circle", "Puts away all that Link holds, and cancels.", {circle}},
     {"Sprint", "L3", "Click the left stick while you walk, and again to stop. Standing still, striking and locking on end it too.", {l3}},
 };
 inline constexpr Action hands[] = {
-    {"Take the sword", "L1 or R1", "Reach over your shoulder and close your hand: the sword is in that hand. The same again puts everything away.", {l1, r1}},
-    {"Strike", "Swing", "Swing your hand while the sword is out."},
-    {"Raise the shield", "L1 or R1", "Hold it with the other hand, the one without the sword.", {l1, r1}},
+    {"Take the sword", "L1", "Reach behind your back with your left hand and press it. The same again puts the sword back.", {l1}},
+    {"Take the shield", "R1", "Reach behind your back with your right hand and press it. The same again puts the shield back.", {r1}},
+    {"Strike", "Swing", "Swing your left hand while the sword is out. In first person the blade is where your hand is, and hits what it goes through."},
+    {"Raise the shield", "R1", "Hold it with your right hand in front of you, with the shield taken. L2 does it too.", {r1}},
     {"Take hold", "L1 or R1", "With nothing drawn, close a hand low or in front of you: Link picks up, opens or talks, as with Cross.", {l1, r1}},
     {"Put down and throw", "Let go", "Open the hand to put it down. Open it while your hand moves, and Link throws it that way.", {l1, r1}},
-    {"Aim", "R2", "Hold it and turn the right controller. Motion controls has to be on (Controls, Motion).", {r2}},
+    {"Aim", "R2", "Hold it. In first person you aim with your left hand, along the dots. In third person you turn the right controller, with Motion controls on.", {r2}},
     {"Buttons only", "VR gestures", "With VR gestures off (Gameplay), L1 and R1 are ordinary buttons and your hands do nothing by themselves.", {l1, r1}},
 };
 inline constexpr Action items[] = {

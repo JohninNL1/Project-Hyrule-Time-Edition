@@ -29,20 +29,22 @@ ground as a child and 1.60 m as an adult. The left stick then walks where you lo
 **VR turning** (Gameplay tab) is how the right stick turns you there. **In steps**, 30 degrees a push, is for playing on your feet, where you turn round yourself. **Smooth** turns you for
 as long as you hold the stick, and slower when you push it less: for playing seated. The row Camera speed (Controls tab) sets how fast: 120%, as the title comes, is 120 degrees a second.
 
-While you hold ZL (L2) you turn towards what Link faces. When you aim, in cutscenes and in menus it is as in third person.
+While you hold ZL (L2) you turn towards what Link faces. When you aim you stay at his eyes. In cutscenes and in menus it is as in third person.
 
 ## The Sense controllers
 
-New, and not tried on a console yet. Switch them on and they play, beside the DualSense or without it. The buttons are those of a DualSense with the same name, so what
+New, and being tried on a console. Switch them on and they play, beside the DualSense or without it. The buttons are those of a DualSense with the same name, so what
 the game shows on the screen is right. In the settings menu, **Controls > Button guide** shows each of them on a picture. Only these are different while you play:
 
 | On the Sense controllers | What it does |
 | --- | --- |
-| **L1 or R1 over your shoulder** | Takes the sword, in the hand you do it with. Again with that hand: puts everything away. The cameras cannot see a hand behind your head, so where it went out of sight counts. |
-| **A swing** | Strikes, once the sword is out. |
-| **L1 or R1 of the other hand**, held | The shield. L2 does it too, as on the DualSense. |
+| **L1 behind your back** | Your left hand takes the sword. Again: puts it back. With another thing in that hand it puts that away. The cameras cannot see a hand behind your head, so where it went out of sight counts. |
+| **R1 behind your back** | Your right hand takes the shield. Again: puts it back. |
+| **A swing of the left hand** | Strikes, once the sword is out. In first person the sword is where your hand is, and what its blade goes through is hit, at the speed of a real stroke. |
+| **R1 in front of you**, held, with the shield taken | Raises the shield. L2 does it too, as on the DualSense. |
+| **Circle** | Puts away all he has in his hands. |
 | **L1 or R1 low or in front of you**, nothing drawn | Takes what is there: picks up, opens, talks (Cross). Let go to put it down, or let go while the hand moves to throw it that way. |
-| **Aim with R2** | Point the right controller: it turns the aim as a DualSense's motion does, if Motion controls is on. |
+| **Aim with R2** | In first person: point with your left hand, which holds the slingshot, bow, hookshot or boomerang, its thumb up. A row of dots shows where it goes. Hold your right hand at it as you press R2 and draw that hand back, and you aim as with a real bow: from the right hand over the left one. In third person: turn the right controller, as a DualSense, if Motion controls is on. |
 | **L3**, clicked while you walk | Sprint, on and off, as on the DualSense. |
 | **L3**, held, or clicked once standing still | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
 | **R3**, held, or clicked once | The quick item menu (the DualSense's L1): point with the right stick. |
@@ -50,9 +52,9 @@ the game shows on the screen is right. In the settings menu, **Controls > Button
 | **Options** | Pause. Held for a second: this program's settings. With L3 held down: the map. The button on the left controller that looks like it is the PS5's own, for pictures and films. |
 | **L3 + R3** | As on the DualSense: straight ahead, and held for most of a second the other view. |
 
-In first person you see your own hands: Link's arms go where yours are, his fingers close with L1, R1, L2 and R2, and what he has drawn is in them, the sword in
-the hand that took it and the shield in the other. His body is not drawn then. A hand the cameras lose stays where it was for half a second and is gone after that. Leave both
-controllers lying for ten seconds, or switch them off, and Link has his own arms and body again. In third person, and while you aim, he always has.
+In first person you see of Link only his hands, his forearms and what he holds: never his body, head, belt or back. They go where your hands are, his fingers close with L1, R1, L2 and
+R2, the sword or the slingshot is in the left one and the shield in the right one. A hand the cameras lose stays where it was for half a second and is gone after that. With the DualSense, or
+with both controllers lying still for ten seconds, his hands and forearms move as the game moves them. In third person he is all there.
 
 The log tells what your hands did, for when something feels wrong: where a hand was as L1 or R1 closed and what came of it, how fast a strike was, and for how long the
 cameras did not see a hand.
@@ -112,15 +114,18 @@ Accessories > PlayStation VR2. Without it the middle of the view is the sharp pa
 - `ps5/sce_sys/param.json` says that the title can use a PS VR2 (`attribute3`, 0x400) and does not need one (not 0x800). The console reads this when
   the title is registered: a title that was there before must be registered again.
 
-`tests/test_headset.py` runs all of it but the drawing, with a headset of its own; `tests/test_headset_world_shader.py` runs `world.comp` on a small
+- Inside the game: `nx2/oot_headset.py` adds calls at fourteen places of its code, each passed by without the headset. `host/oot_blade.h` puts the sword at the hand, follows what the blade goes
+  through, and starts one of the game's own attacks on it at the touch. `host/oot_aim.h` lets a shot, the hookshot's line and the boomerang go along the player's aim. `host/oot_near.h` keeps what
+  is close to his eyes in the picture, and `host/oot_link_fade.h` switches off that the game fades Link out when its camera comes near him. All after LongshotVR.
+
+`tests/test_headset.py` runs all of it but the drawing, with a headset of its own; `tests/test_headset_game.py` runs what is inside the game on a small memory of its own; `tests/test_headset_world_shader.py` runs `world.comp` on a small
 scene of which each eye's picture is known.
 
 ## What is still missing
 
-- With the DualSense, first person has no hands of its own: you see Link's arms and what he holds as the game draws them, without his face and hair (his shadow has them)
-  when he turns towards you.
-- With the Sense controllers only the swords, the shields, the Deku Stick and the Megaton Hammer are in your hands. Bombs, pots, bottles, the ocarina, the boomerang and the rest are where
-  the game has them. Every strike is one of the game's own: where your blade goes does not decide what it hits. His shadow moves as the game has him.
-- Aiming (slingshot, bow) follows the stick or the controller's turning and not your head, and its mark is on the panel, not in the world.
+- With the DualSense, first person has no hands of its own: you see Link's forearms and what he holds as the game moves them.
+- With the Sense controllers the swords, the shields, the Deku Stick, the Megaton Hammer, the slingshot, the bow, the hookshot and the boomerang are in your hands. Bombs, pots, bottles and the
+  ocarina are where the game has them. Only the swords strike where they are; a stick or a hammer strikes as the game does it. His shadow moves as the game has him.
+- The game's own mark for aiming is on the panel, in the middle of it, and not where your hand points: the dots are.
 - Marks the game draws at a place in the world are on the panel too, and can be beside that place.
 - Both eyes are taken to look the same way. The log says so when a headset's do not.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The PS VR2's Sense controllers, as a DualSense the game knows (docs/headset.md "The Sense controllers"): which of their buttons is which, and
-// what the player's hands do that presses one. Nothing in the game is changed for it: a strike is its Square, taking hold its Cross. Here: all of it that
+// what the player's hands do that presses one: a strike is its Square, taking hold its Cross. Only what a hand takes from behind the back goes past them (host/oot_gear.h). Here: all of it that
 // a PC can test (tests/test_headset_hands.py); session.cpp reads the hands and host/ps5/platform.c gives the result to the game.
 //
 // After OcarinaVR's gestures (GPL-3.0-or-later, the ReTraced project: the strike and its rest, taking hold, throwing), LongshotVR (GPL-3.0: what the
@@ -18,7 +18,9 @@ constexpr uint32_t kTrigger = 1u << 0, kGrip = 1u << 1, kA = 1u << 2, kB = 1u <<
 constexpr uint32_t kPadL3 = 0x2, kPadR3 = 0x4, kPadOptions = 0x8, kPadUp = 0x10, kPadRight = 0x20, kPadDown = 0x40, kPadLeft = 0x80, kPadL1 = 0x400, kPadR1 = 0x800,
                    kPadTriangle = 0x1000, kPadCircle = 0x2000, kPadCross = 0x4000, kPadSquare = 0x8000, kPadTouch = 0x100000, kPadL2 = 0x100, kPadR2 = 0x200;
 // What Link has drawn: the places of his equipment, a bit each
-constexpr uint32_t kSword = 1u << 0, kHeld = 1u << 1, kShield = 1u << 4;
+constexpr uint32_t kSword = 1u << 0, kHeld = 1u << 1, kRanged = 1u << 3, kShield = 1u << 4;
+/// What his hands want with that (host/oot_gear.h, and host/headset_hooks.h HEADSET_TAKE_SWORD and the others)
+constexpr uint32_t kTakeSword = 1, kStowSword = 2, kTakeShield = 4, kStowShield = 8, kStowThing = 16, kStowAll = 32;
 
 /// One controller. there: switched on; tracked: it has a place; seen: that is where it is now, and not where the cameras lost it
 struct Hand { bool there = false, tracked = false, seen = false; Pose at{{0, 0, 0}, {0, 0, 0, 1}}; uint32_t buttons = 0; float trigger = 0, stick[2]{}; };
@@ -31,20 +33,19 @@ inline Pose grip_of(const Pose& p) {
 }
 /// What the game does: whether the player is in its world, what Link does there (state: the game's own word), and whether our own settings menu is open
 /// notes: the ocarina waits for its five notes, which are L1, R1, Cross, Square and Triangle: the controllers are a pad then
-struct Doing { bool playing = false, aims = false, carries = false, menu = false, gestures = true, notes = false; uint32_t state = 0, drawn = 0; };
+/// free: from Link's eyes, where the sword is in the player's own hand and hits by itself, and the hand itself aims
+struct Doing { bool playing = false, aims = false, carries = false, menu = false, gestures = true, notes = false, free = false; uint32_t state = 0, drawn = 0; };
 inline constexpr uint32_t kNotes = 1u << 31;   // (said with what he has drawn: host/headset_hooks.h HEADSET_NOTES)
 inline Doing doing_of(uint32_t state, uint32_t drawn) {
     Doing d;
     d.carries = (state & 0x6000000u) == 0x6000000u, d.aims = (state & 0x2000000u) && !d.carries, d.state = state, d.drawn = drawn & ~kNotes, d.notes = drawn & kNotes;
     return d;
 }
-/// What the pad is then. accel in g and gyro in radians a second, both in a pad's axes; feel: how much each hand is to shake now; put_away: once
-struct HandsPad { bool present = false, motion = false, put_away = false; uint32_t buttons = 0; float left[2]{}, right[2]{}, l2 = 0, r2 = 0, accel[3]{}, gyro[3]{}, feel[2]{}; };
+/// What the pad is then. accel in g and gyro in radians a second, both in a pad's axes; feel: how much each hand is to shake now; gear: what they want with his gear, once
+struct HandsPad { bool present = false, motion = false; uint32_t buttons = 0, gear = 0; float left[2]{}, right[2]{}, l2 = 0, r2 = 0, accel[3]{}, gyro[3]{}, feel[2]{}; };
 
 class Hands {
 public:
-    /// The hand the sword is in: that which took it, the right one before any did
-    int sword() const { return sword_; }
     /// For the log: where a hand was seen last (to its own side's right, up and behind, from the eyes), how many strikes it has made, and the blade's speed at the last one
     struct Seen { float place[3]; unsigned strikes; float fast; };
     Seen seen(int i) const { const Side& s = side_[i]; return {{s.place[0], s.place[1], s.place[2]}, s.strikes, s.fast}; }
@@ -74,6 +75,8 @@ public:
         if (d.playing && now < strike_until_) o.buttons |= kPadSquare;
         if (d.playing && now >= act_from_ && now < act_until_) o.buttons |= kPadCross;
         if (d.playing && now < push_until_) o.left[0] = push_[0], o.left[1] = push_[1];   // (the game throws when Link walks, and puts down when he stands)
+        // (Circle puts it all away, as on a DualSense: he is held to what the hands took otherwise, host/oot_blade.h)
+        if (d.playing && d.gestures && (pressed_[1] & kB) && (o.buttons & kPadCircle) && d.drawn && !d.aims && !d.carries) o.gear |= kStowAll;
         aim(h[1], d, o);
         for (int i = 0; i < 2; i++) o.feel[i] = now < side_[i].feel_until ? side_[i].feel : 0;
         return o;
@@ -94,7 +97,6 @@ private:
     float step_ = 0, fwd_[2]{0, -1}, push_[2]{}, aimed_[4]{}, rate_[3]{};
     bool playing_ = false, latched_ = false, chose_ = false, walks_ = false, arrows_ = false, armed_ = false, aiming_ = false;
     uint32_t arrow_ = 0, way_ = 0;
-    int sword_ = 1;
 
     /// Cross, Circle, Square, Triangle, L2 and R2, each where it is printed
     void faces(const Hand (&h)[2], HandsPad& o) {
@@ -186,21 +188,27 @@ private:
         const float n = std::sqrt(f[0] * f[0] + f[2] * f[2]);
         if (n > .2f) fwd_[0] = f[0] / n, fwd_[1] = f[2] / n;   // (looking straight up or down: as before)
     }
+    /// Whether a hand that is there is behind the back, on its own side: beside the head (reached over the shoulder, it is hardly behind the eyes), or lower and
+    /// clearly behind. Not where it hangs at the hip, or is held up before the face. was: it was there already; lost: the cameras do not see it there
+    static bool behind(int i, const float (&p)[3], bool was, bool lost) {
+        const float side = i ? p[0] : -p[0], up = p[1], back = p[2] + (was ? .04f : 0) + (lost ? .13f : 0);
+        if (!(side > -.05f && side < (lost ? .65f : .55f) && up < .45f)) return false;
+        return (up > -.12f && back > -.17f) || (up > -.30f && back > -.04f) || (up > (lost ? -.40f : -.45f) && back > .06f);
+    }
     /// Where the hand is, and how fast it and the middle of a blade in it go
     void follow(int i, const Hand& h, const Pose& head, uint64_t now) {
         Side& s = side_[i];
         if (!h.there) return void(s = Side{});
         if (!h.tracked || !h.seen) {
             s.moved = false, s.hand = s.blade = s.peak = 0;
-            if (i == sword_) armed_ = false;
-            // (behind the head the cameras see nothing: it went out of sight beside the shoulder, and its button says the rest)
-            s.at_back = s.known && s.place[2] > -.25f && s.place[1] > -.35f && s.place[1] < .40f && std::fabs(s.place[0]) > .05f && std::fabs(s.place[0]) < .60f;
+            if (!i) armed_ = false;
+            s.at_back = s.known && behind(i, s.place, s.at_back, true);   // (behind the head the cameras see nothing: it went out of sight beside the shoulder, and its button says the rest)
             return;
         }
         float d[3], blade[3], t[3];
         for (int k = 0; k < 3; k++) d[k] = h.at.pos[k] - head.pos[k];
         s.place[0] = -d[0] * fwd_[1] + d[2] * fwd_[0], s.place[1] = d[1], s.place[2] = -(d[0] * fwd_[0] + d[2] * fwd_[1]), s.known = true;
-        s.at_back = s.place[2] > (s.at_back ? -.08f : .02f) && s.place[1] > -.42f && s.place[1] < .30f && std::fabs(s.place[0]) < .50f;
+        s.at_back = behind(i, s.place, s.at_back, false);
         const float out[3] = {0, .35f * kGripSin, -.35f * kGripCos};   // (where a sword in the fist points: grip_of)
         rotate(h.at.quat, out, blade);
         for (int k = 0; k < 3; k++) t[k] = h.at.pos[k] + blade[k];
@@ -214,7 +222,7 @@ private:
         s.moved = true;
         std::copy(h.at.pos, h.at.pos + 3, s.last), std::copy(t, t + 3, s.tip);
         if (s.hand > s.peak || now - s.peak_at > 150000) s.peak = s.hand, s.peak_at = now, std::copy(s.way, s.way + 3, s.peak_way);
-        if (i == sword_ && s.blade < 1.6f) armed_ = true;
+        if (!i && s.blade < 1.6f) armed_ = true;
     }
     void shake(Side& s, float how, uint64_t until) { s.feel = how, s.feel_until = until; }
     void gesture(int i, const Doing& d, uint64_t now, HandsPad& o) {
@@ -222,7 +230,6 @@ private:
         const bool grip = down_[i] & ~kept_[i] & kGrip, closes = grip && (pressed_[i] & kGrip);
         const uint32_t stance = d.state & 0xfffu;
         const bool blade = (d.drawn & kSword) || ((d.drawn & kHeld) && (stance == 0x408 || stance == 0x410));   // (the Deku Stick and the hammer are struck with too, a bow is not)
-        const bool armed = blade || (d.drawn & kShield);
         // the grip lets go: what was carried is thrown the way the hand goes, or put down
         if (!grip) {
             if (s.carried && d.carries) {
@@ -238,18 +245,20 @@ private:
         if (d.carries && grip && !s.used) s.carried = true, s.reached = false;   // (also a bomb taken out with its button: held by the hand that closes then)
         else if (!d.carries) s.carried = false;
         if (closes && !d.carries) {
-            if (s.at_back && (!d.drawn || i == sword_ || !armed)) {   // over the shoulder: the sword, taken or put away
+            if (s.at_back && !d.aims) {   // behind the back: the left hand has the sword there, the right one the shield, as Link's own do. Taken, or put back
                 s.used = true, shake(s, .35f, now + 90000);
-                if (d.drawn) o.put_away = true;
-                else sword_ = i, strike_until_ = now + 100000, struck_ = now, armed_ = false;
+                if (i) o.gear |= d.drawn & kShield ? kStowShield : kTakeShield;
+                else o.gear |= d.drawn & kSword ? kStowSword : d.drawn & (kHeld | kRanged) ? kStowThing : kTakeSword;   // (that hand is full: first what it has)
             } else if (!d.drawn && !d.aims && s.known && (s.place[1] < -.25f || s.place[2] < -.25f) && s.hand < 1)   // low, or in front: what is there is taken hold of
                 s.reached = true, act_from_ = now, act_until_ = now + 100000;
         }
-        // the other hand, closed: the shield
-        if (grip && !s.used && armed && i != sword_ && !d.aims && !d.carries) o.buttons |= kPadL2, o.l2 = 1;
-        // a strike: fast, and after it has been slow. From the arm or from the wrist
-        if (i == sword_ && blade && armed_ && !d.aims && !d.carries && !s.at_back && (s.hand > 2.2f || s.blade > 4) && now - struck_ > 220000)
-            strike_until_ = now + 100000, struck_ = now, armed_ = false, s.strikes++, s.fast = s.blade, shake(s, .55f, now + 80000);
+        // the shield in the right hand, held with the grip: up
+        if (i && grip && !s.used && (d.drawn & kShield) && !d.aims && !d.carries) o.buttons |= kPadL2, o.l2 = 1;
+        // a strike: fast, and after it has been slow. From the arm or from the wrist. A sword that hits by itself needs none of the game's (free)
+        if (!i && blade && armed_ && !d.aims && !d.carries && !s.at_back && (s.hand > 2.2f || s.blade > 4) && now - struck_ > 220000) {
+            struck_ = now, armed_ = false, s.strikes++, s.fast = s.blade;
+            if (!d.free || !(d.drawn & kSword)) strike_until_ = now + 100000, shake(s, .55f, now + 80000);
+        }
     }
     /// The right hand as a pad's gyroscope, for the game's own aiming by motion. Smoothed: less the faster it turns
     void aim(const Hand& h, const Doing& d, HandsPad& o) {
@@ -258,7 +267,7 @@ private:
         if (!h.there || !h.tracked) { aiming_ = false; return; }
         const float up[3] = {0, 1, 0};
         unrotate(h.at.quat, up, o.accel);
-        if (!d.aims || !aiming_ || !(step_ > 0)) {
+        if (!d.aims || d.free || !aiming_ || !(step_ > 0)) {
             aiming_ = d.aims, rate_[0] = rate_[1] = rate_[2] = 0;
             std::copy(h.at.quat, h.at.quat + 4, aimed_);
             return;

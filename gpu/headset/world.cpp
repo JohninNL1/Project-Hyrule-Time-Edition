@@ -41,7 +41,7 @@ struct Set {
     std::atomic<bool> sent{false};        // (whole, and on its way to the screen: not to be written)
 };
 constexpr int kSets = 5, kShown = 3;
-static_assert(sizeof(headset::Eyes) == 176);
+static_assert(sizeof(headset::Eyes) == 208);
 
 struct World {
     std::mutex mu;                        // (the renderer's workers and the presenter)
@@ -307,6 +307,7 @@ bool headset_world_eyes(VkCommandBuffer cmd, const headset::Tracking& now, const
     }
     headset::Eyes e = headset::eyes_of(made ? headset::mixed(older.sample.t, s.sample.t, w.pair.part) : s.sample.t, now, w.panel, float(s.scene.h) / float(s.scene.w), look, sharp,
                                        made ? w.pair.part : 1.f);
+    headset::aim_seen(older.sample, s.sample, made ? w.pair.part : 1.f, e);
     e.size[0] = headset::kEyeW, e.size[1] = headset::kEyeH, e.render[0] = rw, e.render[1] = rh;
     headset_pass::run(cmd, w.eyes, {{w.smooth, s.scene.view}, {w.point, made ? w.near_then.view : s.nearness.view}, {w.point, made ? w.tile_then.view : s.tile.view}, {w.smooth, s.layer.view},
                                     {{}, {}, out, bytes}, {w.smooth, older.scene.view}, {w.point, made ? w.between.view : s.motion.view}},

@@ -12,13 +12,13 @@ CODE = r'''
 using namespace headset;
 constexpr int L = 0, R = 1;
 struct Sim {
-    Hands hands; Hand h[2]; Pose head{{0, 0, 0}, {0, 0, 0, 1}}; Doing d; uint64_t t = 5000000; HandsPad out; std::map<uint32_t, int> rises; int away = 0; uint32_t was = 0;
+    Hands hands; Hand h[2]; Pose head{{0, 0, 0}, {0, 0, 0, 1}}; Doing d; uint64_t t = 5000000; HandsPad out; std::map<uint32_t, int> rises; uint32_t asked = 0; int asks = 0; uint32_t was = 0;
     Sim() { for (int i = 0; i < 2; i++) h[i].there = h[i].tracked = h[i].seen = true, place(i, i ? .25f : -.25f, -.5f, -.3f); d.playing = true; step(5); forget(); }
     void place(int side, float x, float y, float z) { h[side].at.pos[0] = x, h[side].at.pos[1] = y, h[side].at.pos[2] = z; }
-    void forget() { rises.clear(), away = 0; }
+    void forget() { rises.clear(), asked = 0, asks = 0; }
     void step(int n = 1) {
         for (int i = 0; i < n; i++) {
-            t += 16667; out = hands.update(h, head, d, t); away += out.put_away;
+            t += 16667; out = hands.update(h, head, d, t); asked |= out.gear, asks += out.gear != 0;
             for (uint32_t b = 1; b; b <<= 1) if (out.buttons & ~was & b) rises[b]++;
             was = out.buttons;
         }
@@ -84,48 +84,65 @@ static void items() {   // the left stick's click: the row of items (the game's 
     s.press(L, kStick), s.wait(.2f), s.h[R].stick[1] = 1, s.wait(.4f); assert(s.only(0) && s.rises[kPadUp] == 1 && s.out.right[1] == 0); s.h[R].stick[1] = 0, s.wait(.1f), s.h[R].stick[1] = -1, s.wait(.4f); assert(s.rises[kPadDown] == 1 && s.rises[kPadR1] == 1);
     s.h[R].stick[1] = 0, s.let_go(L, kStick), s.wait(.3f); assert(s.only(0));
 }
-static void back() {   // over the shoulder: the grip (L1, R1) takes the sword and puts it away again
-    for (int side = 0; side < 2; side++) for (int hidden = 0; hidden < 2; hidden++) {
-        Sim s; const float x = side ? .2f : -.2f;
+static void back() {   // behind the back: the left grip (L1) has the sword, the right one (R1) the shield. Each is taken there, and put back there
+    const struct { uint32_t drawn, take, stow; } own[2] = {{kSword, kTakeSword, kStowSword}, {kShield, kTakeShield, kStowShield}};
+    for (int side = 0; side < 2; side++) for (int hidden = 0; hidden < 2; hidden++) for (int other = 0; other < 2; other++) {
+        Sim s; const float x = side ? .2f : -.2f; const uint32_t rest = other ? own[!side].drawn : 0; s.d.drawn = rest;   // (whatever the other hand has)
         s.move(side, x, -.08f, hidden ? -.12f : .12f, .5f); if (hidden) s.h[side].seen = false, s.wait(.5f);   // (the cameras lose it beside the head)
-        assert(s.only(0)); s.press(side, kGrip), s.step(); assert(s.only(kPadSquare) && s.out.feel[side] > 0 && !s.out.feel[!side]); s.wait(.5f); assert(s.only(0) && s.rises[kPadSquare] == 1 && s.rises.size() == 1);
-        s.d.drawn = kSword | kShield, s.h[side].seen = true, s.move(side, x, -.3f, -.4f, .5f), s.let_go(side, kGrip), s.step(3); assert(s.rises[kPadSquare] == 1 && !s.away); s.forget();
-        // it is in that hand: that one strikes, and the other one has the shield
-        assert(s.hands.sword() == side);
-        swing(s, side); assert(s.rises[kPadSquare] == 1); s.wait(.4f); s.forget(); swing(s, !side); assert(!s.rises[kPadSquare]); s.wait(.3f); s.forget();
-        s.press(!side, kGrip), s.step(2); assert(s.only(kPadL2) && s.out.l2 == 1); s.let_go(!side, kGrip), s.step(2); assert(s.only(0) && s.out.l2 == 0); s.forget();
-        s.move(!side, -x, -.08f, .12f, .5f), s.press(!side, kGrip), s.wait(.2f); assert(s.only(kPadL2) && !s.away); s.let_go(!side, kGrip), s.step(), s.move(!side, -x, -.5f, -.3f, .5f); assert(!s.rises[kPadSquare]); s.forget();
-        s.move(side, x, -.08f, .12f, .5f), s.press(side, kGrip), s.wait(.5f); assert(s.away == 1 && s.rises.empty()); s.let_go(side, kGrip), s.step();
+        assert(s.only(0) && !s.asked); s.press(side, kGrip), s.step(); assert(s.out.gear == own[side].take && s.only(0) && s.out.feel[side] > 0 && !s.out.feel[!side]); s.wait(.5f); assert(s.asks == 1 && s.only(0) && s.rises.empty());
+        s.d.drawn |= own[side].drawn, s.h[side].seen = true, s.move(side, x, -.3f, -.4f, .5f); assert(s.only(0)); s.let_go(side, kGrip), s.step(3); assert(s.asks == 1); s.forget();
+        // back again: that one thing, and not the other hand's
+        s.move(side, x, -.08f, hidden ? -.12f : .12f, .5f); if (hidden) s.h[side].seen = false, s.wait(.3f); s.press(side, kGrip), s.wait(.5f); assert(s.asked == own[side].stow && s.asks == 1 && s.rises.empty()); s.let_go(side, kGrip), s.step();
     }
-    // not there: at the hip, in front of the chest, far out to the side; seen or not
-    const float places[4][3] = {{.25f, -.7f, .1f}, {.1f, -.2f, -.45f}, {.8f, -.1f, .1f}, {.2f, .6f, .1f}};
-    for (const auto& p : places) for (int hidden = 0; hidden < 2; hidden++) { Sim s; s.move(R, p[0], p[1], p[2], .6f); s.h[R].seen = !hidden, s.wait(.3f), s.press(R, kGrip), s.wait(.3f); assert(!s.rises[kPadSquare] && !s.away); }
+    // where the player's hands were on 2 January, beside, above and behind the eyes: these were meant
+    const struct { int side; float at[3]; bool meant; } was[] = {{L, {.23f, .08f, .07f}, true}, {L, {.19f, .05f, .11f}, true}, {L, {.21f, .03f, .05f}, true}, {R, {.08f, .07f, .28f}, true}, {R, {.13f, .07f, .14f}, true}, {L, {.15f, 0, -.14f}, true}, {R, {.26f, 0, -.14f}, true},
+        {L, {.29f, -.35f, .02f}, false}, {R, {-.05f, -.37f, -.16f}, false}};   // (and these two were not: at the hip, and in front of the chest)
+    for (const auto& w : was) { Sim s; s.move(w.side, w.side ? w.at[0] : -w.at[0], w.at[1], w.at[2], .5f), s.press(w.side, kGrip), s.step(2); assert((s.asked != 0) == w.meant); }
+    // not there: at the hip, in front of the chest or the face, far out to the side, over the other shoulder; seen or not
+    const float places[6][3] = {{.25f, -.7f, .1f}, {.1f, -.2f, -.45f}, {.8f, -.1f, .1f}, {.2f, .6f, .1f}, {.2f, -.2f, -.33f}, {-.3f, 0, .1f}};
+    for (const auto& p : places) for (int side = 0; side < 2; side++) for (int hidden = 0; hidden < 2; hidden++) { Sim s; s.d.drawn = kSword | kShield; s.move(side, side ? p[0] : -p[0], p[1], p[2], .6f); s.h[side].seen = !hidden, s.wait(.3f), s.press(side, kGrip), s.wait(.3f); assert(!s.asked); }
     {   // it went out of sight there, and the head turns then: it is where it went
-        Sim s; s.move(R, .2f, -.08f, .05f, .5f); s.h[R].seen = false, s.step(5); s.head.quat[1] = std::sin(.6f), s.head.quat[3] = std::cos(.6f), s.step(5), s.press(R, kGrip), s.step(); assert(s.has(kPadSquare));
+        Sim s; s.move(R, .2f, -.08f, .05f, .5f); s.h[R].seen = false, s.step(5); s.head.quat[1] = std::sin(.6f), s.head.quat[3] = std::cos(.6f), s.step(5), s.press(R, kGrip), s.step(); assert(s.asked == kTakeShield);
     }
     {   // the player stands turned round, and elsewhere: the shoulder goes with them
-        Sim s; s.head.quat[1] = 1, s.head.quat[3] = 0, s.head.pos[0] = 1; s.place(R, .8f, -.08f, -.12f), s.step(20), s.press(R, kGrip), s.step(); assert(s.has(kPadSquare));
-        Sim b; b.head.quat[1] = 1, b.head.quat[3] = 0, b.head.pos[0] = 1; b.place(R, .8f, -.08f, .12f), b.step(20), b.press(R, kGrip), b.step(); assert(!b.has(kPadSquare));
-        Sim c; c.head.quat[1] = c.head.quat[3] = std::sqrt(.5f); c.place(R, .12f, -.08f, -.8f), c.step(20), c.press(R, kGrip), c.step(); assert(!c.has(kPadSquare));   // (looking to the left: far out at the right)
-        Sim e; e.head = c.head; e.place(R, .12f, -.08f, -.2f), e.step(20), e.press(R, kGrip), e.step(); assert(e.has(kPadSquare));
+        Sim s; s.head.quat[1] = 1, s.head.quat[3] = 0, s.head.pos[0] = 1; s.place(R, .8f, -.08f, -.12f), s.step(20), s.press(R, kGrip), s.step(); assert(s.asked == kTakeShield);
+        Sim b; b.head.quat[1] = 1, b.head.quat[3] = 0, b.head.pos[0] = 1; b.place(R, .8f, -.08f, .22f), b.step(20), b.press(R, kGrip), b.step(); assert(!b.asked);
+        Sim c; c.head.quat[1] = c.head.quat[3] = std::sqrt(.5f); c.place(R, .12f, -.08f, -.8f), c.step(20), c.press(R, kGrip), c.step(); assert(!c.asked);   // (looking to the left: far out at the right)
+        Sim e; e.head = c.head; e.place(R, .12f, -.08f, -.2f), e.step(20), e.press(R, kGrip), e.step(); assert(e.asked == kTakeShield);
+    }
+    {   // a slingshot, a bow or a stick in the left hand goes back first, and the shield stays; nothing while he aims or carries
+        for (const uint32_t thing : {kHeld, kRanged}) { Sim s; s.d.drawn = thing | kShield; s.move(L, -.2f, -.08f, .12f, .5f), s.press(L, kGrip), s.step(); assert(s.asked == kStowThing); }
+        for (int k = 0; k < 2; k++) for (int side = 0; side < 2; side++) { Sim s; (k ? s.d.aims : s.d.carries) = true, s.d.drawn = kRanged; s.move(side, side ? .2f : -.2f, -.08f, .12f, .5f), s.press(side, kGrip), s.wait(.2f); assert(!s.asked); }
+    }
+    {   // Circle puts all of it away, as on a DualSense (host/oot_blade.h holds him to it otherwise); not where it ends the choice of an item, or with nothing drawn
+        Sim s; s.tap(R, kB), s.wait(.1f); assert(!s.asked && s.rises[kPadCircle] == 1); s.d.drawn = kShield; s.tap(R, kB), s.wait(.1f); assert(s.asked == kStowAll && s.asks == 1 && s.rises[kPadCircle] == 2); s.forget();
+        s.tap(L, kStick), s.wait(.2f), s.tap(R, kB), s.wait(.3f); assert(!s.asked); s.d.playing = false, s.tap(R, kB), s.wait(.1f); assert(!s.asked);
+    }
+    {   // the shield in the hand: held in front with R1 it is up, for as long as that is held. L1 does nothing of the kind, nor R1 without it
+        Sim s; s.d.drawn = kSword; s.press(R, kGrip), s.wait(.2f); assert(s.rises.empty()); s.let_go(R, kGrip), s.step(); s.d.drawn = kSword | kShield; s.press(L, kGrip), s.wait(.2f); assert(s.rises.empty() && !s.asked); s.let_go(L, kGrip), s.step();
+        s.press(R, kGrip), s.step(2); assert(s.only(kPadL2) && s.out.l2 == 1); s.wait(1); assert(s.only(kPadL2)); s.let_go(R, kGrip), s.step(2); assert(s.only(0) && s.out.l2 == 0 && !s.asked);
+        s.press(R, kGrip), s.step(2), s.move(R, .2f, -.05f, .1f, .5f), s.wait(.2f); assert(s.only(kPadL2) && !s.asked);   // (held up and then moved back: it is not put away by that)
     }
 }
 static void strikes() {
-    Sim s; swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (nothing in the hand)
-    s.d.drawn = kSword; s.step(); swing(s, R); assert(s.rises[kPadSquare] == 1 && s.out.feel[L] == 0); { const Hands::Seen a = s.hands.seen(R), b = s.hands.seen(L); assert(a.strikes == 1 && !b.strikes && a.fast > 2 && a.fast < 9 && std::fabs(b.place[0] + .25f) < .01f && std::fabs(b.place[2] + .3f) < .01f && !b.fast); } s.wait(.3f); s.forget();
-    s.move(R, -.3f, -.35f, -.45f, .9f), s.move(R, .3f, -.1f, -.35f, .9f); assert(!s.rises[kPadSquare]);   // (an arm that is only moved)
-    s.move(R, -.3f, -.35f, -.45f, .25f), s.move(R, .3f, -.1f, -.35f, .25f), s.move(R, -.3f, -.35f, -.45f, .25f); assert(s.rises[kPadSquare] == 3); s.wait(.4f); s.forget();   // (to and fro)
-    for (int i = 1; i <= 12; i++) s.turn(R, 2.2f * (.5f - .5f * std::cos(3.14159265f * i / 12)), 0), s.step(); assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();   // (from the wrist)
+    Sim s; swing(s, L), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (nothing in the hand)
+    s.d.drawn = kSword; s.step(); swing(s, L); assert(s.rises[kPadSquare] == 1 && s.out.feel[R] == 0); { const Hands::Seen a = s.hands.seen(L), b = s.hands.seen(R); assert(a.strikes == 1 && !b.strikes && a.fast > 2 && a.fast < 9 && std::fabs(b.place[0] - .25f) < .01f && std::fabs(b.place[2] + .3f) < .01f && !b.fast); } s.wait(.3f); s.forget();
+    s.move(L, .3f, -.35f, -.45f, .9f), s.move(L, -.3f, -.1f, -.35f, .9f); assert(!s.rises[kPadSquare]);   // (an arm that is only moved)
+    s.move(L, .3f, -.35f, -.45f, .25f), s.move(L, -.3f, -.1f, -.35f, .25f), s.move(L, .3f, -.35f, -.45f, .25f); assert(s.rises[kPadSquare] == 3); s.wait(.4f); s.forget();   // (to and fro)
+    for (int i = 1; i <= 12; i++) s.turn(L, 2.2f * (.5f - .5f * std::cos(3.14159265f * i / 12)), 0), s.step(); assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();   // (from the wrist)
     // one strike for as long as the hand stays fast, and two never closer than a fifth of a second
-    for (int i = 0; i <= 90; i++) { const float a = .1f * std::min(float(i), 90.f - i) ; s.place(R, .5f * std::cos(a), -.3f, -.8f + .5f * std::sin(a)), s.step(); } assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();
-    s.move(R, 0, -.3f, -.4f, .5f); { int last = -100, n = 0; for (int i = 0; i < 60; i++) { const bool was = s.has(kPadSquare); s.place(R, .17f * std::sin(6.2831853f * i / 14), -.3f, -.4f), s.step(); if (s.has(kPadSquare) && !was) assert(i - last >= 13), last = i, n++; } assert(n >= 2); } s.wait(.5f); s.forget();
-    s.place(R, .6f, -.3f, -.4f), s.wait(.3f), s.place(R, .1f, -.3f, -.8f), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (the tracking jumped while it was in sight)
+    for (int i = 0; i <= 90; i++) { const float a = .1f * std::min(float(i), 90.f - i) ; s.place(L, .5f * std::cos(a), -.3f, -.8f + .5f * std::sin(a)), s.step(); } assert(s.rises[kPadSquare] == 1); s.wait(.5f); s.forget();
+    s.move(L, 0, -.3f, -.4f, .5f); { int last = -100, n = 0; for (int i = 0; i < 60; i++) { const bool was = s.has(kPadSquare); s.place(L, .17f * std::sin(6.2831853f * i / 14), -.3f, -.4f), s.step(); if (s.has(kPadSquare) && !was) assert(i - last >= 13), last = i, n++; } assert(n >= 2); } s.wait(.5f); s.forget();
+    s.place(L, .6f, -.3f, -.4f), s.wait(.3f), s.place(L, .1f, -.3f, -.8f), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (the tracking jumped while it was in sight)
     // no strike: while he aims or carries something, out of the cameras' sight, by a jump of the tracking, and with a bow in the hands
-    s.d.aims = true, swing(s, R), s.d.aims = false, s.wait(.3f), s.d.carries = true, swing(s, R), s.d.carries = false, s.wait(.3f); assert(!s.rises[kPadSquare]);
-    s.h[R].seen = false, swing(s, R), s.h[R].seen = true, s.place(R, -.4f, -.2f, -.5f), s.wait(.3f); assert(!s.rises[kPadSquare]);
-    s.h[R].tracked = false, s.step(3), s.h[R].tracked = true, s.place(R, .4f, .1f, -.3f), s.wait(.3f); assert(!s.rises[kPadSquare]);
-    s.d.drawn = kHeld, s.d.state = 0x441, swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]); s.d.state = 0x410, swing(s, R); assert(s.rises[kPadSquare] == 1);   // (a Deku Stick, the hammer)
-    s.wait(.3f), s.forget(), s.d.drawn = kSword, s.d.playing = false, swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.d.aims = true, swing(s, L), s.d.aims = false, s.wait(.3f), s.d.carries = true, swing(s, L), s.d.carries = false, s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.h[L].seen = false, swing(s, L), s.h[L].seen = true, s.place(L, -.4f, -.2f, -.5f), s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.h[L].tracked = false, s.step(3), s.h[L].tracked = true, s.place(L, .4f, .1f, -.3f), s.wait(.3f); assert(!s.rises[kPadSquare]);
+    s.d.drawn = kHeld, s.d.state = 0x441, swing(s, L), s.wait(.3f); assert(!s.rises[kPadSquare]); s.d.state = 0x410, swing(s, L); assert(s.rises[kPadSquare] == 1);   // (a Deku Stick, the hammer)
+    s.wait(.3f), s.forget(), s.d.drawn = kSword | kShield, swing(s, R), s.wait(.3f); assert(!s.rises[kPadSquare]);   // (the right hand has the shield)
+    // from Link's eyes the sword is in the player's hand and hits by itself: the game's own swing would take it away. A stick or the hammer is still swung by him
+    const unsigned made = s.hands.seen(L).strikes; s.d.free = true, swing(s, L), s.wait(.3f); assert(!s.rises[kPadSquare] && s.hands.seen(L).strikes == made + 1); s.d.drawn = kHeld, s.d.state = 0x410, swing(s, L); assert(s.rises[kPadSquare] == 1); s.d.free = false;
+    s.wait(.3f), s.forget(), s.d.drawn = kSword, s.d.playing = false, swing(s, L), s.wait(.3f); assert(!s.rises[kPadSquare]);
 }
 static void things() {   // the grip closes low or in front: taken; let go: put down, or thrown the way the hand goes
     Sim s; s.move(R, .1f, -.5f, -.45f, .5f), s.press(R, kGrip), s.step(); assert(s.only(kPadCross)); s.wait(.3f); assert(s.only(0) && s.rises[kPadCross] == 1); s.forget();
@@ -149,13 +166,14 @@ static void aiming() {   // while he aims, the right hand's turning is a control
     for (int i = 0; i < 30; i++) s.turn(R, 1.3f, .01f * (i + 1)), s.step(); assert(near(s.out.gyro[0], .6f) && near(s.out.gyro[1], 0) && near(s.out.accel[1], std::cos(.3f)) && near(std::fabs(s.out.accel[2]), std::sin(.3f)));
     s.h[R].tracked = false, s.step(3); assert(s.out.gyro[0] == 0 && s.out.gyro[1] == 0); s.h[R].tracked = true, s.turn(R, -1, 0), s.step(2); assert(near(s.out.gyro[1], 0));   // (found again somewhere else: no flick)
     s.press(R, kTrigger), s.h[R].trigger = 1, s.step(); assert(s.only(kPadR2) && s.out.r2 == 1);
+    s.d.free = true; for (int i = 0; i < 30; i++) s.turn(R, -1 + .02f * (i + 1), 0), s.step(); assert(s.out.gyro[1] == 0 && s.out.motion);   // (from his eyes the hand itself aims: host/oot_aim.h)
 }
 static void between() {
     // what Link does, from the game's own word for it and what he has drawn
     { const Doing bow = doing_of(0x2000041, kHeld), pot = doing_of(0x6000001, 0), rest = doing_of(0x410, kSword); assert(bow.aims && !bow.carries && pot.carries && !pot.aims && !rest.aims && !rest.carries && rest.drawn == kSword); }
     // a grip held when a text or a menu comes is not L1 or R1 there, which turn pages; let go and pressed again it is
-    Sim s; s.d.drawn = kSword; s.press(L, kGrip), s.wait(.2f); assert(s.only(kPadL2)); s.d.playing = false, s.wait(.2f); assert(s.only(0)); s.let_go(L, kGrip), s.step(), s.press(L, kGrip), s.step(); assert(s.only(kPadL1));
-    s.d.playing = true, s.wait(.2f); assert(s.only(0)); s.let_go(L, kGrip), s.step(2); s.forget();
+    Sim s; s.d.drawn = kShield; s.press(R, kGrip), s.wait(.2f); assert(s.only(kPadL2)); s.d.playing = false, s.wait(.2f); assert(s.only(0)); s.let_go(R, kGrip), s.step(), s.press(R, kGrip), s.step(); assert(s.only(kPadR1));
+    s.d.playing = true, s.wait(.2f); assert(s.only(0)); s.let_go(R, kGrip), s.step(2); s.forget();
     // gestures off: the grips are L1 and R1 in play too, and the hands do nothing of themselves
     s.d.gestures = false; s.press(R, kGrip), s.step(2); assert(s.only(kPadR1)); s.let_go(R, kGrip), s.step(); s.forget(); swing(s, R), s.wait(.3f); assert(s.rises.empty());
     // one of them alone, and none
@@ -183,9 +201,11 @@ static void *hos_guest_range(uint64_t a, uint64_t n) { return a + n <= sizeof me
 static uint64_t recomp_load64(Ctx *c, uint64_t a) { uint64_t v; (void)c; assert(a >= 0x1000 && a + 8 <= sizeof memory); memcpy(&v, memory + a, 8); return v; }
 static uint32_t recomp_load32(Ctx *c, uint64_t a) { uint32_t v; (void)c; assert(a >= 0x1000 && a + 4 <= sizeof memory); memcpy(&v, memory + a, 4); return v; }
 static uint8_t recomp_load8(Ctx *c, uint64_t a) { (void)c; assert(a >= 0x1000 && a < sizeof memory); return memory[a]; }
-static int calls; static uint64_t called_for;
-static void away(Ctx *c) { calls++, called_for = c->x[0], assert(!(c->x[31] & 15) && c->x[31] < 0x7777), memset(c, 0xee, sizeof *c); }
-static A64Fn a64_lookup(uint64_t a) { return a == 0x804c8690ULL ? away : NULL; }
+static int calls; static uint64_t called_for, called_place, called, looked;
+static void any(Ctx *c) { calls++, called = looked, called_for = c->x[0], called_place = c->x[1], assert(!(c->x[31] & 15) && c->x[31] < 0x7777), memset(c, 0xee, sizeof *c); }
+static A64Fn a64_lookup(uint64_t a) { return a == 0x804c8690ULL || a == 0x806d6820ULL || a == 0x80e54c70ULL ? looked = a, any : NULL; }
+#define __PROSPERO__
+#include "host/headset_hooks.h"
 static void hos_log(const char *f, ...) { (void)f; }
 #include "host/oot_gear.h"
 static void put64(uint64_t a, uint64_t v) { memcpy(memory + a, &v, 8); }
@@ -207,8 +227,17 @@ int main(void) {
     thing(1, 1); assert(oot_gear_drawn(&c, PARTS) == 3);
     put32(USER + 0x20 + 0x10, 99); assert(oot_gear_drawn(&c, PARTS) == 2);                                        /* (the place has had another thing since) */
     put64(USER + 0x20 + 0x18 + 8, 0x7ffffff0), put64(USER + 0x20 + 0x18 * 4 + 8, 0x3001); assert(oot_gear_drawn(&c, PARTS) == 0);   /* (no memory of the game's) */
-    /* put away: the game's own call for Link, and everything of the thread as it was after it */
-    for (int i = 0; i < 32; i++) c.x[i] = 0x7000 + i; c.x[31] = 0x7777; was = c; oot_gear_put_away(&c, 0x5550); assert(calls == 1 && called_for == 0x5550 && !memcmp(&c, &was, sizeof c));
+    /* what the hands ask for: one place by the game's own call for it, everything by the one for an event; all of the thread is as it was after it */
+    for (int i = 0; i < 32; i++) c.x[i] = 0x7000 + i; c.x[31] = 0x7777; was = c;
+    put32(USER + 0x20 + 0x10, 7), put64(USER + 0x20 + 0x18 * 4 + 8, 0x3000 + 0x800 * 4), put32(shield + 0x9c, 0), put32(sword + 0x9c, 0);
+    oot_gear_ask(&c, 0x5550, PARTS, 0); assert(!calls);
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_TAKE_SWORD); assert(calls == 1 && called == 0x806d6820 && called_for == USER && called_place == 0 && !memcmp(&c, &was, sizeof c));
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_TAKE_SHIELD); assert(calls == 2 && called == 0x806d6820 && called_place == 4);
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_STOW_SHIELD | HEADSET_TAKE_SWORD); assert(calls == 4 && called == 0x806d6820 && called_place == 0);
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_STOW_SWORD); assert(calls == 5 && called == 0x80e54c70 && called_for == USER && called_place == 0);
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_STOW_THING); assert(calls == 7 && called == 0x80e54c70 && called_place == 3);   /* (what his hands hold is in one of two places) */
+    oot_gear_ask(&c, 0x5550, PARTS, HEADSET_STOW_ALL); assert(calls == 8 && called == 0x804c8690 && called_for == 0x5550 && !memcmp(&c, &was, sizeof c));
+    put64(PARTS + 0x200, 0), oot_gear_ask(&c, 0x5550, PARTS, HEADSET_TAKE_SWORD | HEADSET_STOW_SHIELD); assert(calls == 8);   /* (no equipment: nothing to call it with) */
     puts("gear: ok"); return 0;
 }
 '''
@@ -256,9 +285,13 @@ def main():
     poll = between(platform, '\npad_poll(struct pad *pad)', '\n}\n')
     assert poll.index('hos_headset_hands(') < poll.index('scePadRead(') < poll.index('pad_add_hands(') < poll.index('(void)pad_player(0, pad);')
     main_c = between((ROOT / 'host/hos_main.c').read_text(), 'void hos_oot_lift_player(Ctx *c, uint64_t actor) {', '\n}\n')
-    assert main_c.index('headset_link(') < main_c.index('headset_doing(') < main_c.index('if (headset_put_away()) oot_gear_put_away(c, actor);')
+    assert main_c.index('headset_link(') < main_c.index('headset_doing(') < main_c.index('oot_gear_ask(c, actor, components, oot_blade_link(c, actor, components, headset_gear(), drawn, hands && !oot_event_playing(c)));')
+    # what the hands ask for has the same numbers on both sides
+    names = {'TAKE_SWORD': 'kTakeSword', 'STOW_SWORD': 'kStowSword', 'TAKE_SHIELD': 'kTakeShield', 'STOW_SHIELD': 'kStowShield', 'STOW_THING': 'kStowThing', 'STOW_ALL': 'kStowAll'}
+    hook_text, hand_text = ((ROOT / p).read_text() for p in ('host/headset_hooks.h', 'gpu/headset/hands.h'))
+    for a, b in names.items(): assert re.search(rf'#define HEADSET_{a} (\d+)u', hook_text).group(1) == re.search(rf'\b{b} = (\d+)', hand_text).group(1), a
     # the ocarina waits for its notes, two of which are L1 and R1: said with what he has drawn, by the same bit on both sides
-    assert 'headset_doing(state, oot_gear_drawn(c, components) | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));' in main_c
+    assert 'const uint32_t drawn = oot_gear_drawn(c, components);' in main_c and 'headset_doing(state, drawn | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));' in main_c
     assert '#define HEADSET_NOTES 0x80000000u' in (ROOT / 'host/headset_hooks.h').read_text() and 'kNotes = 1u << 31' in (ROOT / 'gpu/headset/hands.h').read_text()
     cxx = shutil.which('clang++') or shutil.which('g++')
     with tempfile.TemporaryDirectory() as d:

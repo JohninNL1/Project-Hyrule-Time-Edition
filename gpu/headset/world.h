@@ -60,7 +60,7 @@ inline bool world_view(const float eye[3], const float at[3], const Tracking& t,
 }
 
 // ---- first person: the same picture, from Link's eyes. (His height, and that the room keeps a direction of its own, are after LongshotVR.)
-/// Link as the game moved him last: his feet, whether he is a child, and whether he aims (then the game has a camera of its own for that)
+/// Link as the game moved him last: his feet, whether he is a child, and whether he aims (the game's camera is then its own aim, which Steer below brings to the player's)
 struct Link { float place[3]{}; bool child = true, aims = false; uint64_t at_us = 0; };
 constexpr float kFace = .10f;   // (so far before the middle of his head)
 /// A camera at his eyes, for world_view; yaw: Heading's
@@ -121,9 +121,8 @@ struct Heading {
     }
 };
 
-/// A head position the game's camera was written with. arms: from Link's eyes, with the player's hands in the world then (arms.h): the hand the sword is in, what Link
-/// has drawn (hands.h's bits), his feet
-struct Sample { uint64_t id = 0, at_us = 0; Tracking t{}; Pose device{}; float view[12]{}; bool arms = false; int sword = 1; uint32_t drawn = 0; float feet[3]{}; Stance stance{}; };
+/// A head position the game's camera was written with. arms: from Link's eyes, with the player's hands in the world then, if any (arms.h): what Link has drawn (hands.h's bits), his feet
+struct Sample { uint64_t id = 0, at_us = 0; Tracking t{}; Pose device{}; float view[12]{}; bool arms = false; uint32_t drawn = 0; float feet[3]{}; Stance stance{}; bool aims = false; float aim[6]{}; };   // (aim: from where and which way, in this picture's camera)
 /// The player in the world, for first_person's eye and yaw
 inline Stance stance_of(const float eye[3], float yaw, const Tracking& t, const Stance::Hand (&hands)[2], bool child) {
     const float half[4] = {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)};
@@ -138,6 +137,60 @@ inline Stance stance_of(const float eye[3], float yaw, const Tracking& t, const 
     for (int i = 0; i < 2; i++) s.hand[i] = hands[i], world(hands[i].at.pos, hands[i].at.quat, s.hand[i].at);
     return s;
 }
+/// What Link shoots at from his own eyes: along the knuckles of the hand that holds the bow; or, when the other hand was at it as its trigger went down, from that one
+/// over it, as one draws a string; and where the player looks when no hand is followed. In the room for update, in the world for ray
+struct Aim {
+    bool two = false, down = false;
+    uint64_t let_us = 0;
+    static float apart(const Stance::Hand (&h)[2], float way[3]) {
+        float far = 0;
+        for (int i = 0; i < 3; i++) way[i] = h[0].at.pos[i] - h[1].at.pos[i], far += way[i] * way[i];
+        return std::sqrt(far);
+    }
+    void update(const Stance::Hand (&h)[2], uint64_t now_us) {
+        const bool pull = h[1].trigger > (down ? .2f : .4f);
+        float way[3];
+        if (pull && !down) two = h[0].there && h[1].there && apart(h, way) < .28f;
+        if (!pull && down) let_us = now_us;
+        if (!pull && now_us - std::min(now_us, let_us) > 300000) two = false;   // (the shot leaves a moment after)
+        down = pull;
+    }
+    void ray(const Stance& s, float from[3], float way[3]) const {
+        const float knuckles[3] = {0, -1, 0}, ahead[3] = {0, 0, -1};
+        const bool hand = s.hand[0].there;
+        std::copy(hand ? s.hand[0].at.pos : s.head.pos, (hand ? s.hand[0].at.pos : s.head.pos) + 3, from);
+        rotate(hand ? s.hand[0].at.quat : s.head.quat, hand ? knuckles : ahead, way);
+        float line[3];
+        if (const float far = two && hand && s.hand[1].there ? apart(s.hand, line) : 0; far > .1f) {   // (too near each other they say no direction: gently to it)
+            const float how = std::min(1.f, (far - .1f) / .1f);
+            float n = 0;
+            for (int i = 0; i < 3; i++) way[i] += how * (line[i] / far - way[i]), n += way[i] * way[i];
+            for (int i = 0; i < 3; i++) way[i] /= std::sqrt(std::max(n, 1e-6f));
+        }
+    }
+};
+/// The stick that brings the game's own aim to the player's, a little at a time: is, want: to the right and up, in radians. An option of the game's turns its
+/// directions round: when it goes away from there, so does the stick
+struct Steer {
+    float sign[2] = {1, 1}, from[2]{};
+    uint64_t at_us = 0, since[2]{};
+    void step(const float is[2], const float want[2], uint64_t now_us, float out[2]) {
+        const bool gap = !at_us || now_us - std::min(now_us, at_us) > 300000;
+        at_us = now_us;
+        for (int k = 0; k < 2; k++) {
+            const float off = std::remainder(want[k] - is[k], 6.2831853f), far = std::fabs(off);
+            out[k] = 0;
+            if (gap) since[k] = 0;
+            if (!(far > (since[k] ? .012f : .03f))) { since[k] = 0; continue; }
+            if (!since[k]) since[k] = now_us, from[k] = is[k];
+            else if (now_us - since[k] > 300000) {
+                if (std::remainder(is[k] - from[k], 6.2831853f) * off < -.02f * far) sign[k] = -sign[k];
+                since[k] = now_us, from[k] = is[k];
+            }
+            out[k] = std::copysign(std::clamp(far * 2.2f, .22f, 1.f), off) * sign[k];
+        }
+    }
+};
 constexpr float kSame = .006f;
 /// How far a picture's matrices (row major, clip = m * place) are from that view; more than kSame: drawn with another one
 inline float drawn_with(const float projection[16], const float view_projection[16], const float view[12]) {
@@ -211,7 +264,7 @@ struct Follow {
 
 /// What world.comp's EYES is told: a picture drawn for `drawn` and high / wide its shape, looked at from `now`, the HUD on `panel`; sharp there
 /// (Paint, headset.h), and how much sharpened (0 to 1). part: how far between two pictures (between.h). size and render are the caller's
-struct Eyes { float panel[4], panel_eye[2][4], turned[4], moved[2][4], tangents[4], screen[4], world[4], look[4]; int32_t size[2], render[2]; };
+struct Eyes { float panel[4], panel_eye[2][4], turned[4], moved[2][4], tangents[4], screen[4], world[4], look[4], aim[4], aim_way[4]; int32_t size[2], render[2]; };
 inline Eyes eyes_of(const Tracking& drawn, const Tracking& now, const Follow& panel, float shape, const float look[4], float sharp, float part = 1) {
     Eyes e{};
     const Tracking seen = panel.seen(now);
@@ -223,6 +276,17 @@ inline Eyes eyes_of(const Tracking& drawn, const Tracking& now, const Follow& pa
     e.screen[0] = kScreen.distance, e.screen[1] = kScreen.half_w, e.screen[2] = kScreen.half_w * shape;
     e.world[0] = lens.x, e.world[1] = lens.y, e.world[2] = sharp, e.world[3] = part;
     return e;
+}
+
+/// And what the player aims along in it, between two pictures part of the way
+inline void aim_seen(const Sample& older, const Sample& newer, float part, Eyes& e) {
+    if (!newer.aims) return;
+    const float* const was = older.aims ? older.aim : newer.aim;
+    float n = 0;
+    for (int i = 0; i < 3; i++) e.aim[i] = was[i] + (newer.aim[i] - was[i]) * part, e.aim_way[i] = was[3 + i] + (newer.aim[3 + i] - was[3 + i]) * part, n += e.aim_way[i] * e.aim_way[i];
+    if (!(n > .01f)) return;
+    for (int i = 0; i < 3; i++) e.aim_way[i] /= std::sqrt(n);
+    e.aim[3] = .007f;
 }
 
 // ---- the session (session.cpp)

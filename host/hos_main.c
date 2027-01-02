@@ -1762,13 +1762,21 @@ int hos_oot_opening(Ctx *c, int mode) {
 }
 
 #include "oot_gear.h"   /* (what Link has drawn, for the headset's hands) */
+#include "oot_link_fade.h"
+#include "oot_blade.h"       /* (the sword in the player's own hand) */
+#include "oot_aim.h"         /* (what he shoots and throws) */
+#include "oot_near.h"        /* (what is close to his eyes) */
 
+volatile int hos_headset_inside;   /* (nx2/oot_headset.py: 1 the picture is from Link's eyes, 2 the player's hands take his gear; 0: no hook of the headset's does anything) */
 void hos_oot_lift_player(Ctx *c, uint64_t actor) {
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     flight_pose_actor = 0;
 #endif
     /* (on every platform: this is Link, so the player is running: hos_oot_player_seen) */
-    if (recomp_load64(c, actor) != 0x84b45e18ULL) return;
+    if (recomp_load64(c, actor) != 0x84b45e18ULL) {
+        oot_blade_actor(c, actor);
+        return;
+    }
     const uint64_t components = recomp_load64(c, actor + 624);
     const uint64_t movement = components ? recomp_load64(c, components + 800) : 0;
     if (movement < HOS_HEAP_BASE + 0x1d50 || recomp_load64(c, movement + 24) != actor ||
@@ -1782,10 +1790,19 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
         memcpy(place, bits, sizeof place);
         oot_gamedata_bool(c, 0xcea220d3u, &child);   /* Sequence_IsChildhood */
         const uint32_t state = recomp_load32(c, movement - 0x1d50 + 0x1f60);
-        headset_link(place, child, (state & 0x2000000u) != 0);
+        headset_link(place, child, (state & 0x6000000u) == 0x2000000u);   /* (both: he carries something) */
         extern volatile int hos_oc_wait;   /* (host/nn_hid.c: 1 while the ocarina waits for a note button) */
-        headset_doing(state, oot_gear_drawn(c, components) | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));   /* (the Sense controllers' gestures: gpu/headset/hands.h) */
-        if (headset_put_away()) oot_gear_put_away(c, actor);
+        const uint32_t drawn = oot_gear_drawn(c, components);
+        const int hands = headset_gestures();
+        hos_headset_inside = headset_eyes() | hands << 1;
+        headset_doing(state, drawn | (hos_oc_wait == 1 ? HEADSET_NOTES : 0u));   /* (the Sense controllers' gestures: gpu/headset/hands.h) */
+        oot_gear_ask(c, actor, components, oot_blade_link(c, actor, components, headset_gear(), drawn, hands && !oot_event_playing(c)));
+        oot_aim_link(actor, (state & 0x6000000u) == 0x2000000u, drawn, hos_headset_inside & 1);
+        oot_near_link(c, actor, components, drawn, hos_headset_inside & 1);
+    } else if (hos_headset_inside) hos_headset_inside = 0, oot_blade_link(c, actor, components, 0, 0, 0), oot_aim_link(actor, 0, 0, 0), oot_near_link(c, actor, components, 0, 0);
+    {   /* (from his eyes the game's camera would fade him away: also when that ends, so it is as it was) */
+        static struct oot_fade fade;
+        oot_link_fade(c, &fade, actor, headset_eyes());
     }
 #if defined(_WIN32) || defined(__linux__) || defined(__PROSPERO__)   /* (the debug tools: host/posix has what they call) */
     if (!oot_event_playing(c)) hos_oot_opening(c, 3);   /* the opening has let Link go: later events keep their own skip */
