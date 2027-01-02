@@ -1,18 +1,26 @@
 # Documentation
 
-## Build, install and play
+## Play
 
+- [Controls](controls.md): every button of the DualSense and of the PS VR2 Sense controllers, with pictures
+- [Playing with the PS VR2](vr.md): how to start, first and third person, and what your hands can do
+- [Settings](settings.md): which picture mode to choose, and what each row of the menu does
+- [When something goes wrong](troubleshooting.md): known issues, messages and what to do, saves, and how to report a problem
+
+## Build and install
+
+- [Build it and put it on your PS5](../README.md#build-it): the short way
 - [Building](building.md): the builder for Windows and macOS, what it does, and the commands for developers
 - [Installing and updating](installing.md): which file goes where on the PS5, and where saves and settings are
-- [In-game settings menu](menu-settings.md): every row on the PS5
-- [Configuration](configuration.md): picture modes, and the switches for tests
-- [PS VR2](headset.md): the same title in the headset, and its settings
-- [Motion controls](ps5-motion-controls.md)
-- [Startup and caches](startup-and-cache.md): why the shaders are prepared on the computer
-- [Home-screen name and pictures](ps5-home-screen-presentation.md)
 
 ## Development
 
+- [Every row of the settings menu](menu-settings.md), with its values and its key in the options file
+- [Configuration](configuration.md): the picture modes in numbers, and the switches for tests
+- [The PS VR2 part](headset.md): how it works, and its switches
+- [Motion controls](ps5-motion-controls.md)
+- [Startup and caches](startup-and-cache.md): why the shaders are prepared on the computer
+- [Home-screen name and pictures](ps5-home-screen-presentation.md)
 - [Architecture](architecture.md)
 - [Testing](testing.md)
 - [Memory limits](memory-limits.md)

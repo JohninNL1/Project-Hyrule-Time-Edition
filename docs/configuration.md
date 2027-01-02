@@ -13,7 +13,7 @@ The title is built with one profile, `PS5` ([PS5.txt](../PREMADE-PROFILES/PS5.tx
 | 1440p 60 fps framegen | 1707×960, AMD FSR 4 to 2560×1440 | the same | the game at 30, a frame made between each two | Not yet |
 | 4K 30 fps upscaled (the default without QSSR) | 1920×1080, AMD FSR 4 to 3840×2160 | 3840×2160 | an even 30 | Yes: a steady 30 in Hyrule Field |
 | 4K 60 fps upscaled (only with QSSR) | 1920×1080, QSSR to 3840×2160 | 3840×2160 | aiming at 60 | Yes: 58 in a quiet place, 49 to 56 in busier ones |
-| 4K 60 fps framegen (only with QSSR, and then the default) | 1920×1080, QSSR to 3840×2160 | 3840×2160 | the game at 40, and frames made between up to 60 | Not yet |
+| 4K 60 fps framegen (only with QSSR, and then the default) | 1920×1080, QSSR to 3840×2160 | 3840×2160 | the game at 40, and frames made between up to 60 | Yes: 60 shown, with few dips |
 
 The sizes in the second column are where each mode starts. The menu's **Render resolution** row changes them, for each mode on its own and at once ([the graphics rows](menu-settings.md#what-the-ps5-menu-shows)).
 

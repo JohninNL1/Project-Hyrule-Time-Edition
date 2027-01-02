@@ -1,4 +1,6 @@
-# The PS VR2
+# The PS VR2 part
+
+**To play with it, read [Playing with the PS VR2](vr.md).** This page tells how it works, with its numbers and its switches for tests.
 
 New, and still being tested: most of it was measured with a head of the program's own (`HOS_HEADSET_TEST`), without a headset. While you play, the
 world is round you: you see it from the game's own camera behind Link, with depth, and look round by turning your head. The title, cutscenes and
@@ -34,23 +36,9 @@ While you hold ZL (L2) you turn towards what Link faces. When you aim you stay a
 ## The Sense controllers
 
 New, and being tried on a console. Switch them on and they play, beside the DualSense or without it. The buttons are those of a DualSense with the same name, so what
-the game shows on the screen is right. In the settings menu, **Controls > Button guide** shows each of them on a picture. Only these are different while you play:
+the game shows on the screen is right. Some are different while you play.
 
-| On the Sense controllers | What it does |
-| --- | --- |
-| **L1 behind your back** | Your left hand takes the sword. Again: puts it back. With another thing in that hand it puts that away. The cameras cannot see a hand behind your head, so where it went out of sight counts. |
-| **R1 behind your back** | Your right hand takes the shield. Again: puts it back. |
-| **A swing of the left hand** | Strikes, once the sword is out. In first person the sword is where your hand is, and what its blade goes through is hit, at the speed of a real stroke. |
-| **R1 in front of you**, held, with the shield taken | Raises the shield. L2 does it too, as on the DualSense. |
-| **Circle** | Puts away all he has in his hands. |
-| **L1 or R1 low or in front of you**, nothing drawn | Takes what is there: picks up, opens, talks (Cross). Let go to put it down, or let go while the hand moves to throw it that way. |
-| **Aim with R2** | In first person: point with your left hand, which holds the slingshot, bow, hookshot or boomerang, its thumb up. A row of dots shows where it goes. Hold your right hand at it as you press R2 and draw that hand back, and you aim as with a real bow: from the right hand over the left one. In third person: turn the right controller, as a DualSense, if Motion controls is on. |
-| **L3**, clicked while you walk | Sprint, on and off, as on the DualSense. |
-| **L3**, held, or clicked once standing still | The row of items (the DualSense's R1): choose with the left stick. Let go, or press L3, Cross or Circle, or wait a second. |
-| **R3**, held, or clicked once | The quick item menu (the DualSense's L1): point with the right stick. |
-| **L3 held, right stick up or down** | Up: the mask or the Lens of Truth. Down: the boots (the DualSense's two arrows). |
-| **Options** | Pause. Held for a second: this program's settings. With L3 held down: the map. The button on the left controller that looks like it is the PS5's own, for pictures and films. |
-| **L3 + R3** | As on the DualSense: straight ahead, and held for most of a second the other view. |
+What each button and each movement does is in [Controls](controls.md#ps-vr2-sense-controllers), and how to use them in [Playing with the PS VR2](vr.md#your-hands).
 
 In first person you see of Link only his hands, his forearms and what he holds: never his body, head, belt or back. They go where your hands are, his fingers close with L1, R1, L2 and
 R2, the sword or the slingshot is in the left one and the shield in the right one. A hand the cameras lose stays where it was for half a second and is gone after that. With the DualSense, or

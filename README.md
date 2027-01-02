@@ -5,9 +5,11 @@
 
 Play your own copy of Ocarina of Time (Nintendo Switch 2) as a native title on a base PlayStation 5. No emulator: the game's program is translated on your computer and compiled for the PS5.
 
+**[Build it](#build-it) · [Controls](docs/controls.md) · [PS VR2](docs/vr.md) · [Settings](docs/settings.md) · [When something goes wrong](docs/troubleshooting.md)**
+
 - **4K at 60** on a base PS5 or a Slim. The game draws 40 frames a second, and they are made up to an even 60. The PS5's own upscaler (QSSR) scales them to 4K.
 - **4K at 30** with AMD FSR 4, without anything from your PS5.
-- **PS VR2, in the same title** (new, and still being tested). Put the headset on while you play and the world is round you, in third or first person. Take it off and you play on the TV again. Play with the DualSense or with the headset's own controllers, with the sword over your shoulder and Link's hands where yours are. It needs QSSR too. [The headset](docs/headset.md)
+- **PS VR2, in the same title** (new, and still being tested). Put the headset on while you play and the world is round you, in third or first person. Take it off and you play on the TV again. Play with the DualSense or with the headset's own controllers, with the sword over your shoulder and Link's hands where yours are. It needs QSSR too. [The headset](docs/vr.md)
 - **PS5 Pro: experimental and not tested on a console.** There the title uses the Pro's own upscaler (PSSR) in place of QSSR. If you try it, please [say how it went](https://github.com/JohninNL1/Project-Hyrule-Time-Edition/issues).
 - **It starts in seconds.** All shaders are prepared on your computer, so the PS5 never has to.
 - **DualSense:** motion controls, HD rumble, your hearts on the light bar, trigger tension for the bow, the hookshot and the fishing rod, and sounds from the controller's speaker: all on from the start. Its microphone for the ocarina is off until you turn it on in the settings.
@@ -60,14 +62,31 @@ The builder says this at the end too, with the right folders of your computer in
     ...
 ```
 
-In the game, press **L1 + R1 and the touchpad** together for the settings. *Picture mode* chooses the resolution and the frame rate, and *Controls*, *Button guide* shows what every button does, on a picture of your controller. Saves and settings are kept apart from this folder, so you can replace it with a newer build. [Installing, saves and backups](docs/installing.md)
+Saves and settings are kept apart from this folder, so you can replace it with a newer build. [Installing, saves and backups](docs/installing.md)
+
+## Play
+
+| | |
+| --- | --- |
+| **[Controls](docs/controls.md)** | Every button of the DualSense and of the PS VR2 Sense controllers, with pictures |
+| **[Playing with the PS VR2](docs/vr.md)** | How to start, first or third person, and what your hands can do |
+| **[Settings](docs/settings.md)** | Which picture mode to choose, and what each row of the menu does |
+| **[When something goes wrong](docs/troubleshooting.md)** | Known issues, messages and what to do, and how to report a problem |
+
+[![What each button of the DualSense does](docs/images/dualsense.jpg)](docs/controls.md)
+
+**The three to remember:**
+
+- **L1 + R1 + a click of the touchpad:** the settings menu. *Picture mode* chooses the resolution and the frame rate, and *Controls*, *Button guide* shows every button in the game.
+- **L3 + R3** in the headset: where you look now is straight ahead.
+- **L3 + R3, held** in the headset: third person or first person.
 
 ## Good to know
 
 - The finished title holds parts of your own game. Keep it for yourself and do not share it.
 - `libScePsmlMfsr2b.prx` belongs to Sony. It is not here, and please do not ask for it.
 - In busy places the frame rate can still drop for a moment.
-- Problems and questions: [Issues](https://github.com/JohninNL1/Project-Hyrule-Time-Edition/issues). Never attach game files.
+- Something does not work? Look at [When something goes wrong](docs/troubleshooting.md) first. Problems and questions: [Issues](https://github.com/JohninNL1/Project-Hyrule-Time-Edition/issues). Never attach game files.
 
 ## Where it comes from
 

@@ -1,5 +1,7 @@
 # In-game settings menu
 
+**To play, read [Settings](settings.md): what each row does, in plain words.** This page is for developers, and has every row with its values and its key.
+
 Project Hyrule's settings menu (in the source it is called the Insert menu, after its PC key) is an overlay drawn over the game. It changes renderer, audio, gameplay and control options while the game runs. This page lists every row it has, in menu order, with its values, its default, the value each PS5 play profile starts with, its key in the options file, and what it does on PS5. Everything here comes from [vk_menu.cpp](../gpu/vk/vk_menu.cpp) (the row table, value names and key handling), [vk_menu.h](../gpu/vk/vk_menu.h) (defaults), the two [premade profiles](../PREMADE-PROFILES/) and the PS5 host files linked in each note.
 
 ## What the PS5 menu shows
@@ -10,8 +12,8 @@ The title's own profile shows a short menu: only what does something on the PS5.
 | --- | --- |
 | Graphics | Picture mode, Adaptive 4K and QSSR sharpening on supported consoles, Render resolution (PSSR scale in the 4K modes of a PS5 Pro), Lighter shadows, Shorter draw distance |
 | Audio | Volume, Speaker layout, Controller speaker and its volume, Microphone |
-| Gameplay | FPS counter with its position and size, Menu size, Field of view, Text speed, Text size, Skip title screen, Game language, Menu language, Skip opening, Quit |
-| Controls | Disable camera centering, Invert camera X and Y, Camera speed, Stick dead zone, Rumble strength, HD rumble, Light bar, Trigger feel, Motion (a page) |
+| Gameplay | FPS counter with its position and size, Menu size, Field of view, VR view, VR turning, VR gestures, VR picture, Text speed, Text size, Skip title screen, Game language, Menu language, Skip opening, Quit |
+| Controls | Button guide (a page), Disable camera centering, Invert camera X and Y, Camera speed, Stick dead zone, Rumble strength, HD rumble, Light bar, Trigger feel, Motion (a page) |
 | Debug | Debug tools, Autosave, and the tools once they are on |
 
 Graphics settings below Picture mode

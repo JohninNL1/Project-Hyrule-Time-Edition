@@ -56,6 +56,7 @@ Run individual scripts directly when changing one area. See each script for comp
 | PS VR2 Sense controllers | `python3 -I -B tests/test_headset_hands.py` |
 | First person inside the game: the fade, the sword in the hand, aiming, what is close | `python3 -I -B tests/test_headset_game.py` |
 | The Button guide | `python3 -I -B tests/test_button_guide.py`. A folder as its argument: pictures of its pages |
+| The pages for players: buttons, settings and messages as the title has them | `python3 -I -B tests/test_player_docs.py`. After a change of a button: `python3 docs/make_controls.py` |
 | Link's arms at the player's hands | `python3 -I -B tests/test_headset_arms.py`, `tests/test_link_arms.py`. `HYRULE_ARMS_FILE=<hyrule_arms.bin>` adds the real game's |
 | Motion filter and frozen-sensor rearm | `python3 -I -B tests/test_motion.py` and `python3 -I -B tests/test_gyro_rearm.py` |
 | Texture preloading and persistence | `python3 -I -B tests/test_texture_ahead.py` |
